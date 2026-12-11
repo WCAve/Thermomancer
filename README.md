@@ -112,7 +112,7 @@ If a room changes for good (a new radiator, insulation, a different use), call `
 
 Thermomancer raises an issue under **Settings → System → Repairs**, which clears by itself once the problem is gone, when:
 
-- a room's model has drifted: the last day's 3-hour predictions are off by more than twice what the model managed when it was validated (at least 0.4 °C). You also get a notification suggesting a séance;
+- a room's model has drifted: the last day's 3-hour predictions are off by more than twice what the model managed when it was validated (at least 0.4 °C). You also get a notification. Thermomancer doesn't change anything by itself: the issue's **Fix** button lets you switch the room back to the PI controller (while the predictive planner is in charge; the planner returns after a new week of good predictions, and the model keeps learning meanwhile) or reset the model. A séance helps it relearn faster;
 - a room temperature sensor hasn't reported for an hour;
 - a TRV or its valve entity has been unavailable for 30 minutes.
 

@@ -514,20 +514,28 @@ class Room:
             self.issues,
         )
         for key, placeholders in wanted.items():
+            drift = key == ISSUE_DRIFT
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
                 f"{key}_{self.id}",
-                is_fixable=False,
+                is_fixable=drift,
+                data={"room_id": self.id, **placeholders} if drift else None,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=key,
                 translation_placeholders={"room": self.name, **placeholders},
             )
-            if key == ISSUE_DRIFT and key not in self.issues:
+            if drift and key not in self.issues:
+                action = (
+                    "In Settings > Repairs you can switch it back to the PI controller "
+                    "or reset the model; nothing changes until you do."
+                    if self.controller_kind == "planner"
+                    else "It keeps learning; in Settings > Repairs you can also reset the model."
+                )
                 self.notify(
                     f"The model for {self.name} has stopped predicting well: 3-hour errors "
                     f"over the last day are {placeholders['error']} °C. Something changed in "
-                    "the room or the season. A séance will help it relearn.",
+                    f"the room or the season. {action} A séance helps it relearn faster.",
                     topic="drift",
                 )
         for key in self.issues - wanted.keys():
@@ -647,6 +655,28 @@ class Room:
             self.safety_rule = None
             _LOGGER.info("%s: heating control handed back", self.name)
 
+    async def async_back_to_pi(self) -> None:
+        """The user chose to stop trusting the drifted model for control, from Repairs.
+
+        The shadow scores start over, so the predictive planner only comes back after
+        a new week of good predictions, just like the first time. The model keeps
+        learning every night meanwhile.
+        """
+        self.shadow.reset()
+        self.control_plan = None
+        self.forecast_1h = self.forecast_3h = None
+        self._clear_drift()
+        self.dismiss("drift")
+        self.save_state()
+        self.replan_now()
+        self.notify_listeners()
+        _LOGGER.info("%s: back to the PI controller after model drift", self.name)
+
+    def _clear_drift(self) -> None:
+        if ISSUE_DRIFT in self.issues:
+            ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_DRIFT}_{self.id}")
+            self.issues.discard(ISSUE_DRIFT)
+
     async def async_reset_model(self, now: datetime) -> None:
         """Forget the model and its shadow scores; learn only from data recorded from now on.
 
@@ -657,9 +687,8 @@ class Room:
         self.model = None
         self.shadow.reset()
         self.forecast_1h = self.forecast_3h = None
-        if ISSUE_DRIFT in self.issues:
-            ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_DRIFT}_{self.id}")
-            self.issues.discard(ISSUE_DRIFT)
+        self._clear_drift()
+        self.dismiss("drift")
         # Control keeps going: the PI controller doesn't need the model.
         self.control_plan = None
         self.save_state()

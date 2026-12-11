@@ -15,6 +15,7 @@ All notable changes to Thermomancer are documented here. The format follows
 ### Added
 
 - Séance suggestions. Thermomancer tracks how much data it has of the radiator at full power, the valve shut and the valve partly open. When one falls short it says which in the panel (new *Data coverage* table) and, once a room has recorded for a day, notifies you at most once a week with what a séance would teach it. The confidence sensor has new attributes `coverage_hours` and `seance_suggestion`.
+- The drift Repairs issue has a **Fix** button: switch the room back to the PI controller (the predictive planner returns after a new week of good predictions) or reset the model. Nothing changes until you choose.
 
 ### Fixed
 
