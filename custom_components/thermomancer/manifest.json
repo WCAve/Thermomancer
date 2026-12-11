@@ -1,0 +1,14 @@
+{
+  "domain": "thermomancer",
+  "name": "Thermomancer",
+  "codeowners": ["@WCAve"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/WCAve/Thermomancer",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/WCAve/Thermomancer/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.0.1"
+}
