@@ -8,7 +8,7 @@ const REFRESH_MS = 60_000;
 
 const BLOCKED = {
   control_not_enabled: "Comfort control is off in the room settings",
-  shadow_not_passed: "Waiting for a week of shadow mode",
+  control_stopped: "Stopped after an outside change; press Heat or Off",
   seance_running: "Paused for the séance",
 };
 

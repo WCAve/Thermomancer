@@ -47,11 +47,18 @@ async def async_setup_entry(
     platform.async_register_entity_service(SERVICE_RESET_MODEL, None, "async_reset_model")
 
 
+# Home Assistant 2026.12 renamed the temperature properties to native_*; support both.
+_NATIVE = hasattr(ClimateEntity, "native_target_temperature")
+
+
 class RoomThermostat(RoomEntity, ClimateEntity):
-    """Follows the room's weekly schedule; drives the valve only when allowed."""
+    """Follows the room's weekly schedule; drives the valve only when allowed.
+
+    Off doesn't switch anything off: it holds the room at its lowest comfort
+    temperature, and Heat brings back the previous target.
+    """
 
     _attr_name = None
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
@@ -67,30 +74,53 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         self._attr_preset_modes = list(PRESETS)
         self._attr_min_temp = room.comfort_min
         self._attr_max_temp = room.comfort_max
+        if _NATIVE:
+            self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+        else:
+            self._attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     @property
     def hvac_mode(self) -> HVACMode:
-        """Heat when comfort control is switched on."""
+        """Heat follows the schedule; off holds the lowest comfort temperature."""
         return HVACMode.HEAT if self.room.hvac_on else HVACMode.OFF
 
     @property
     def hvac_action(self) -> HVACAction:
         """What the valve is doing."""
-        if not self.room.control_active:
-            return HVACAction.OFF if not self.room.hvac_on else HVACAction.IDLE
-        written = self.room.last_written
-        return HVACAction.HEATING if written else HVACAction.IDLE
+        room = self.room
+        if room.seance_active:
+            return HVACAction.HEATING if room.last_written else HVACAction.IDLE
+        if not room.control_active:
+            return HVACAction.OFF
+        return HVACAction.HEATING if room.last_written else HVACAction.IDLE
 
-    @property
-    def current_temperature(self) -> float | None:
-        """Room temperature."""
+    def _room_temperature(self) -> float | None:
         r = self.room.readings
         return r.t_room if r is not None else None
 
-    @property
-    def target_temperature(self) -> float:
-        """Override or schedule target."""
-        return self.room.current_target
+    if _NATIVE:
+
+        @property
+        def native_current_temperature(self) -> float | None:
+            """Room temperature."""
+            return self._room_temperature()
+
+        @property
+        def native_target_temperature(self) -> float:
+            """Off, override or schedule target."""
+            return self.room.current_target
+
+    else:
+
+        @property
+        def current_temperature(self) -> float | None:
+            """Room temperature."""
+            return self._room_temperature()
+
+        @property
+        def target_temperature(self) -> float:
+            """Off, override or schedule target."""
+            return self.room.current_target
 
     @property
     def preset_mode(self) -> str | None:
@@ -103,7 +133,15 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         room = self.room
         p = room.control_plan
         next_change = room.schedule.next_change(dt_util.now())
+        decision = room.decision
         return {
+            "seance_active": room.seance_active,
+            "seance_phase": decision.phase.value if room.seance_active and decision else None,
+            "seance_until": room.back_by.isoformat()
+            if room.seance_active and room.back_by
+            else None,
+            "resume_target": room.resume_target,
+            "control_stopped": room.control_stopped,
             "control_active": room.control_active,
             "blocked_reason": room.control_blocked(),
             "controller": room.controller_kind,
@@ -117,7 +155,7 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         }
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        """Switch comfort control on or off."""
+        """Heat, or off: hold the lowest comfort temperature. The TRV is never switched off."""
         try:
             await self.room.async_set_hvac(hvac_mode == HVACMode.HEAT)
         except ValueError as err:
@@ -134,13 +172,23 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         await self.async_set_hvac_mode(HVACMode.OFF)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Hold a temperature until the next schedule change."""
+        """Hold a temperature until the next schedule change; switches Off to Heat."""
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is not None:
-            self.room.set_override(float(temperature))
+            await self._heat_at(float(temperature))
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Hold a preset's temperature until the next schedule change."""
-        self.room.set_override(self.room.presets[preset_mode])
+        """Hold a preset's temperature until the next schedule change; switches Off to Heat."""
+        await self._heat_at(self.room.presets[preset_mode])
+
+    async def _heat_at(self, temperature: float) -> None:
+        room = self.room
+        if not room.hvac_on:
+            room.resume_target = None
+            if room.control_enabled:
+                await self.async_set_hvac_mode(HVACMode.HEAT)
+            else:
+                room.hvac_on = True
+        room.set_override(temperature)
 
     async def async_set_schedule(self, schedule: list[dict[str, Any]]) -> None:
         """Replace the weekly schedule."""

@@ -16,6 +16,7 @@ from custom_components.thermomancer.const import DOMAIN, NAME, SUBENTRY_ROOM
 
 ROOM_DATA = {
     "name": "Woonkamer",
+    "control_enabled": False,
     "temperature_sensor": "sensor.room_temp",
     "trv": "climate.trv",
     "valve_opening": "number.valve_open",
@@ -38,6 +39,7 @@ class FakeHome:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
+        self.drop_writes = False  # simulate a device that ignores writes
         hass.states.async_set("sensor.room_temp", "20.0")
         hass.states.async_set("sensor.pc_power", "150")
         hass.states.async_set("binary_sensor.window", "off")
@@ -56,6 +58,7 @@ class FakeHome:
             ("number", "set_value"),
             ("climate", "set_hvac_mode"),
             ("climate", "set_temperature"),
+            ("climate", "turn_off"),
         ):
             existing = hass.services.async_services_for_domain(domain).get(service)
             original = None if existing is None or self._owns(existing) else existing
@@ -75,7 +78,14 @@ class FakeHome:
                 validated = original.schema(data) if original.schema else data
                 real = ServiceCall(self.hass, domain, service, validated, call.context)
                 return await original.job.target(real)
+            if entity_id == "climate.trv" and (
+                service == "turn_off" or data.get("hvac_mode") == "off"
+            ):
+                # Every test checks this: Thermomancer must never switch a TRV off.
+                raise AssertionError(f"Thermomancer switched the TRV off: {service} {data}")
             self.calls.append((domain, service, data))
+            if self.drop_writes:
+                return None
             state = self.hass.states.get(entity_id)
             attrs = dict(state.attributes) if state else {}
             if service == "set_value":
@@ -98,6 +108,7 @@ async def setup(hass: HomeAssistant, **room: Any) -> tuple[MockConfigEntry, str,
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=NAME,
+        minor_version=2,
         data={"outdoor_sensor": "sensor.outdoor"},
         subentries_data=[
             {
@@ -218,6 +229,7 @@ async def test_interrupted_seance_is_restored_on_startup(
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=NAME,
+        minor_version=2,
         data={},
         subentries_data=[
             {

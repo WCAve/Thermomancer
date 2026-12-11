@@ -86,7 +86,12 @@ async def test_export(hass: HomeAssistant, hass_ws_client) -> None:
 async def test_static_files_served(hass: HomeAssistant, hass_client) -> None:
     await setup(hass)
     client = await hass_client()
-    for name in ("thermomancer-card.js", "thermomancer-panel.js", "thermomancer-chart.js"):
+    for name in (
+        "thermomancer-card.js",
+        "thermomancer-thermostat-card.js",
+        "thermomancer-panel.js",
+        "thermomancer-chart.js",
+    ):
         resp = await client.get(f"/thermomancer_static/{name}")
         assert resp.status == 200, name
         assert "customElements" in await resp.text() or name.endswith("chart.js")
@@ -102,6 +107,8 @@ async def test_panel_and_card_registered(hass: HomeAssistant) -> None:
         entry, _, _ = await setup(hass)
         assert panel.call_args.kwargs["frontend_url_path"] == "thermomancer"
         assert panel.call_args.kwargs["module_url"].startswith("/thermomancer_static/")
-        assert js.call_args.args[1].startswith("/thermomancer_static/thermomancer-card.js?v=")
+        urls = [c.args[1] for c in js.call_args_list]
+        assert any(u.startswith("/thermomancer_static/thermomancer-card.js?v=") for u in urls)
+        assert any("/thermomancer-thermostat-card.js?v=" in u for u in urls)
         assert await hass.config_entries.async_unload(entry.entry_id)
         remove.assert_called_once()

@@ -29,7 +29,7 @@ const COEFFICIENTS = {
 
 const BLOCKED = {
   control_not_enabled: "the room's Comfort control option is off",
-  shadow_not_passed: "the model hasn't passed a week of shadow mode yet",
+  control_stopped: "it stopped after an outside change (press Heat or Off to restart)",
   seance_running: "a séance is running",
 };
 
