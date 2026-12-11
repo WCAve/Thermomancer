@@ -6,6 +6,8 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Changed
 
 - Thermomancer learns continually, no séances required. Minutes in which heating control sets the valve now count as learning data, just like séance minutes, for fitting, for the accuracy check (still at least 8 hours) and for shadow scoring. Confidence gets full marks for data at 24 séance hours, 72 hours of heating, or a mix. Séances remain the way to learn faster.
