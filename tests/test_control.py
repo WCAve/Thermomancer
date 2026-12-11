@@ -313,7 +313,7 @@ async def test_reset_model(hass: HomeAssistant, freezer) -> None:
     assert room.control_active  # the PI controller doesn't need the model
 
     await entry.runtime_data.learn(room)
-    assert room.model.status in ("no_data", "need_seance_data")  # older rows ignored
+    assert room.model.status in ("no_data", "need_data")  # older rows ignored
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
@@ -384,3 +384,17 @@ async def test_a_new_target_acts_right_away(hass: HomeAssistant, freezer) -> Non
     await _set_target(hass, 24.0)
     await hass.async_block_till_done()
     assert home.valve() == 100
+
+
+async def test_heating_control_minutes_are_learning_data(hass: HomeAssistant, freezer) -> None:
+    """While control holds the valve, it is recorded and scored as a known valve."""
+    entry, room_id, home = await setup(hass, learn_only=False)
+    room = entry.runtime_data.rooms[room_id]
+    await _set_target(hass, 24.0)
+    for _ in range(6):
+        await tick(hass, freezer)
+    assert room.control_active
+    steps = [s for s in room.shadow.buffer if s.u is not None]
+    assert steps, "shadow scoring should see the valve heating control wrote"
+    # A step averages its minutes; the valve opened during this one.
+    assert 0 < steps[-1].u <= home.valve() / 100

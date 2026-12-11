@@ -121,7 +121,9 @@ class ConfidenceSensor(RoomEntity, SensorEntity):
         return {
             "status": fit.status,
             "gate_passed": fit.gate_passed,
+            "learning_hours": fit.learning_hours,
             "seance_hours": fit.seance_hours,
+            "control_hours": fit.control_hours,
             "recorded_hours": fit.total_hours,
             "error_1h": fit.rmse_1h,
             "error_3h": fit.rmse_3h,

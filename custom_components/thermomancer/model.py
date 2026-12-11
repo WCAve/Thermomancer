@@ -11,12 +11,19 @@ Both lines are linear in their coefficients, so each is a least-squares fit with
 non-negative physical coefficients (a, b, c, e, f).
 
 The room line can use every recorded minute, because it only needs the radiator
-temperature. The radiator line needs the real valve position, which is only known
-during a séance: outside one the TRV regulates its valve internally.
+temperature. The radiator line needs the real valve position, which is known whenever
+Thermomancer holds the valve: during a séance, and while heating control runs (the
+TRV is then set to 30 °C and the valve opening is what Thermomancer wrote). When the
+TRV regulates by itself, the number means nothing and those minutes are left out.
 
-Validation is honest: the séance data is cut into blocks, each block is predicted by
-a model fitted without it, and 1-hour and 3-hour forecasts are scored against
-"the temperature stays the same" (persistence), which is the baseline to beat.
+Learning is continual: every fit uses everything recorded in the learning window, and
+recent steps weigh more (a half-life of HALF_LIFE_DAYS), so the model follows the
+seasons. Séances add the varied data everyday control rarely produces; they help but
+aren't required.
+
+Validation is honest: the known-valve data is cut into blocks in time order, each
+block is predicted by a model fitted without it, and 1-hour and 3-hour forecasts are
+scored against "the temperature stays the same" (persistence), the baseline to beat.
 """
 
 from __future__ import annotations
@@ -33,8 +40,14 @@ DT_HOURS = STEP_SECONDS / 3600
 H1 = 12  # steps in one hour
 H3 = 36  # steps in three hours
 
-# Validation needs this much séance data before it means anything.
-MIN_SEANCE_HOURS = 8.0
+# Validation needs this much known-valve data (séance or heating control) first.
+MIN_LEARNING_HOURS = 8.0
+# Full marks for data volume: a day of séances, or three days of everyday control
+# (whose data varies less, so an hour of it is worth a third of a séance hour).
+FULL_VOLUME_HOURS = 24.0
+CONTROL_HOUR_WORTH = 1.0 / 3.0
+# A step this many days old counts half as much as one from today.
+HALF_LIFE_DAYS = 21.0
 # Each held-out block must be longer than the 3-hour horizon.
 BLOCK_HOURS = 4.0
 MAX_BLOCKS = 4
@@ -44,6 +57,9 @@ GATE_RMSE_3H = 0.3
 # A heat source only says something about heat loss if its power actually varied.
 MIN_POWER_SPREAD_KW = 0.02
 MAX_WARMUP_STEPS = 12 * H1
+
+# Recorded modes in which Thermomancer wrote the valve, so its position is real.
+KNOWN_VALVE_MODES = ("seance", "control")
 
 ROOM_TERMS = ("a", "b", "c", "d")
 RADIATOR_TERMS = ("e", "f", "g")
@@ -72,13 +88,14 @@ class Series:
     t_room: np.ndarray
     t_rad: np.ndarray
     t_out: np.ndarray
-    u: np.ndarray  # valve 0..1, NaN outside séances
+    u: np.ndarray  # valve 0..1, NaN when the TRV regulated by itself
     p_kw: np.ndarray
     usable: np.ndarray  # bool: window closed, room and radiator known
+    in_seance: np.ndarray  # bool: every minute of the step was a séance
 
     @property
-    def seance(self) -> np.ndarray:
-        """Steps where the valve position is known."""
+    def known(self) -> np.ndarray:
+        """Steps where the valve position is known (séance or heating control)."""
         return ~np.isnan(self.u)
 
     def __len__(self) -> int:
@@ -92,6 +109,7 @@ class ModelFit:
 
     coefficients: dict[str, float] = field(default_factory=dict)
     seance_hours: float = 0.0
+    control_hours: float = 0.0
     total_hours: float = 0.0
     rmse_1h: float | None = None
     rmse_3h: float | None = None
@@ -99,7 +117,7 @@ class ModelFit:
     persistence_3h: float | None = None
     forecasts: int = 0
     confidence: int = 0
-    status: str = "no_data"  # no_data, need_seance_data, fitted
+    status: str = "no_data"  # no_data, need_data, fitted
     fitted_at: float | None = None
     default_outdoor: float | None = None
 
@@ -107,6 +125,11 @@ class ModelFit:
     def usable(self) -> bool:
         """True when there is a model to predict with at all."""
         return self.status == "fitted" and bool(self.coefficients)
+
+    @property
+    def learning_hours(self) -> float:
+        """Hours with the valve position known: séances plus heating control."""
+        return round(self.seance_hours + self.control_hours, 1)
 
     @property
     def gate_passed(self) -> bool:
@@ -206,6 +229,7 @@ def resample(rows: Iterable[Row]) -> Series:
     n = len(steps)
     t_room, t_rad, t_out, u, p_kw = (np.full(n, np.nan) for _ in range(5))
     usable = np.zeros(n, dtype=bool)
+    in_seance = np.zeros(n, dtype=bool)
     for i, s in enumerate(steps):
         group = buckets[s]
 
@@ -217,16 +241,17 @@ def resample(rows: Iterable[Row]) -> Series:
         t_rad[i] = mean([r.t_radiator for r in group])
         t_out[i] = mean([r.t_outdoor for r in group])
         p_kw[i] = mean([r.heat_power for r in group]) / 1000.0
-        # Only trust the valve if every minute of the step was séance-controlled.
-        if all(r.mode.startswith("seance") for r in group):
+        # Only trust the valve if Thermomancer held it for every minute of the step.
+        if all(r.mode.startswith(KNOWN_VALVE_MODES) for r in group):
             u[i] = mean([r.valve for r in group]) / 100.0
+        in_seance[i] = all(r.mode.startswith("seance") for r in group)
         usable[i] = (
             not any(r.window_open for r in group)
             and not math.isnan(t_room[i])
             and not math.isnan(t_rad[i])
         )
     p_kw = np.where(np.isnan(p_kw), 0.0, p_kw)
-    return Series(np.array(steps, dtype=np.int64), t_room, t_rad, t_out, u, p_kw, usable)
+    return Series(np.array(steps, dtype=np.int64), t_room, t_rad, t_out, u, p_kw, usable, in_seance)
 
 
 def _pairs(series: Series, mask: np.ndarray) -> np.ndarray:
@@ -241,8 +266,22 @@ def _pairs(series: Series, mask: np.ndarray) -> np.ndarray:
 # --------------------------------------------------------------------- fitting
 
 
-def _nnls(x: np.ndarray, y: np.ndarray, names: Sequence[str]) -> dict[str, float]:
-    """Least squares, dropping physical coefficients that come out negative."""
+def recency_weights(series: Series, now: float | None) -> np.ndarray:
+    """Per-step weights: 1 for now, halving every HALF_LIFE_DAYS back."""
+    if len(series) == 0:
+        return np.ones(0)
+    newest = series.step.max() * STEP_SECONDS if now is None else now
+    age_days = np.maximum(0.0, newest - series.step * STEP_SECONDS) / 86400.0
+    return np.power(0.5, age_days / HALF_LIFE_DAYS)
+
+
+def _nnls(
+    x: np.ndarray, y: np.ndarray, names: Sequence[str], w: np.ndarray | None = None
+) -> dict[str, float]:
+    """Weighted least squares, dropping physical coefficients that come out negative."""
+    if w is not None:
+        root = np.sqrt(w)
+        x, y = x * root[:, None], y * root
     active = list(range(len(names)))
     while active:
         coef, *_ = np.linalg.lstsq(x[:, active], y, rcond=None)
@@ -258,7 +297,9 @@ def _nnls(x: np.ndarray, y: np.ndarray, names: Sequence[str]) -> dict[str, float
     return dict.fromkeys(names, 0.0)
 
 
-def _fit_room(series: Series, mask: np.ndarray, default_outdoor: float | None) -> dict[str, float]:
+def _fit_room(
+    series: Series, mask: np.ndarray, default_outdoor: float | None, w: np.ndarray
+) -> dict[str, float]:
     idx = _pairs(series, mask)
     if len(idx) < 12:
         return {}
@@ -275,24 +316,26 @@ def _fit_room(series: Series, mask: np.ndarray, default_outdoor: float | None) -
     if np.ptp(p[idx]) < MIN_POWER_SPREAD_KW:
         cols.pop(2)
         names.remove("c")
-    coef = _nnls(np.column_stack(cols), y, names)
+    coef = _nnls(np.column_stack(cols), y, names, w[idx])
     coef.setdefault("c", 0.0)
     return coef
 
 
-def _fit_radiator(series: Series, mask: np.ndarray) -> dict[str, float]:
-    idx = _pairs(series, mask & series.seance)
+def _fit_radiator(series: Series, mask: np.ndarray, w: np.ndarray) -> dict[str, float]:
+    idx = _pairs(series, mask & series.known)
     if len(idx) < 12:
         return {}
     tr, trad, u = series.t_room, series.t_rad, series.u
     y = (trad[idx + 1] - trad[idx]) / DT_HOURS
     x = np.column_stack([u[idx], -(trad[idx] - tr[idx]), np.ones(len(idx))])
-    return _nnls(x, y, RADIATOR_TERMS)
+    return _nnls(x, y, RADIATOR_TERMS, w[idx])
 
 
-def _fit(series: Series, mask: np.ndarray, default_outdoor: float | None) -> dict[str, float]:
-    room = _fit_room(series, mask, default_outdoor)
-    radiator = _fit_radiator(series, mask)
+def _fit(
+    series: Series, mask: np.ndarray, default_outdoor: float | None, w: np.ndarray
+) -> dict[str, float]:
+    room = _fit_room(series, mask, default_outdoor, w)
+    radiator = _fit_radiator(series, mask, w)
     if not room or not radiator:
         return {}
     return room | radiator
@@ -302,8 +345,8 @@ def _fit(series: Series, mask: np.ndarray, default_outdoor: float | None) -> dic
 
 
 def _runs(series: Series) -> list[tuple[int, int]]:
-    """[start, end) index ranges of consecutive, usable séance steps."""
-    ok = series.usable & series.seance
+    """[start, end) index ranges of consecutive, usable known-valve steps."""
+    ok = series.usable & series.known
     runs: list[tuple[int, int]] = []
     start = None
     for i in range(len(series)):
@@ -353,9 +396,11 @@ def confidence_parts(fit: ModelFit) -> dict[str, float]:
     """The three parts of confidence, each 0..1: accuracy, skill over persistence, data volume.
 
     Full marks need 3-hour errors at or under the 0.3 °C gate, beating persistence
-    by at least 30%, and 24 hours of séance data. Each part scales down linearly.
+    by at least 30%, and enough data: 24 séance hours, or three times as many hours
+    of everyday heating control, or a mix. Each part scales down linearly.
     """
-    volume = min(1.0, fit.seance_hours / 24.0)
+    worth = fit.seance_hours + CONTROL_HOUR_WORTH * fit.control_hours
+    volume = min(1.0, worth / FULL_VOLUME_HOURS)
     if fit.rmse_3h is None or fit.persistence_3h is None or fit.persistence_3h <= 0:
         return {"accuracy": 0.0, "skill": 0.0, "volume": round(volume, 3)}
     accuracy = min(1.0, max(0.0, (2 * GATE_RMSE_3H - fit.rmse_3h) / GATE_RMSE_3H))
@@ -377,26 +422,29 @@ def fit_room(rows: Iterable[Row], now: float | None = None) -> ModelFit:
     if len(series) == 0:
         return result
     usable = series.usable
+    known = usable & series.known
     result.total_hours = round(float(usable.sum()) * DT_HOURS, 1)
-    result.seance_hours = round(float((usable & series.seance).sum()) * DT_HOURS, 1)
+    result.seance_hours = round(float((known & series.in_seance).sum()) * DT_HOURS, 1)
+    result.control_hours = round(float((known & ~series.in_seance).sum()) * DT_HOURS, 1)
+    w = recency_weights(series, now)
     known_out = series.t_out[~np.isnan(series.t_out)]
     result.default_outdoor = float(np.median(known_out)) if len(known_out) else None
 
     everything = np.ones(len(series), dtype=bool)
-    coefficients = _fit(series, everything, result.default_outdoor)
+    coefficients = _fit(series, everything, result.default_outdoor, w)
     if not coefficients:
-        result.status = "need_seance_data"
+        result.status = "need_data"
         return result
     result.coefficients = {k: round(v, 6) for k, v in coefficients.items()}
     result.status = "fitted"
 
-    if result.seance_hours < MIN_SEANCE_HOURS:
+    if result.learning_hours < MIN_LEARNING_HOURS:
         return result
 
-    # Blocked cross-validation over the séance steps, in time order.
-    seance_idx = np.nonzero(usable & series.seance)[0]
-    n_blocks = max(2, min(MAX_BLOCKS, int(result.seance_hours // BLOCK_HOURS)))
-    blocks = np.array_split(seance_idx, n_blocks)
+    # Blocked cross-validation over the known-valve steps, in time order.
+    known_idx = np.nonzero(known)[0]
+    n_blocks = max(2, min(MAX_BLOCKS, int(result.learning_hours // BLOCK_HOURS)))
+    blocks = np.array_split(known_idx, n_blocks)
     m1: list[float] = []
     m3: list[float] = []
     p1: list[float] = []
@@ -407,7 +455,7 @@ def fit_room(rows: Iterable[Row], now: float | None = None) -> ModelFit:
         lo, hi = int(block[0]), int(block[-1]) + 1
         held_out = np.zeros(len(series), dtype=bool)
         held_out[lo:hi] = True
-        train = _fit(series, ~held_out, result.default_outdoor)
+        train = _fit(series, ~held_out, result.default_outdoor, w)
         if not train:
             continue
         probe = ModelFit(

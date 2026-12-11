@@ -28,7 +28,8 @@ Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. Th
 - **Other heat sources.** Power plugs (PCs, heaters), air conditioning, solar gain and outdoor temperature all go into the model.
 - **Window detection.** From contact sensors, or from a sudden temperature drop.
 - **Direct valve control.** For TRVs that expose a valve position (for example Sonoff TRVZB `valve_opening_degree`), with a fallback to setpoint control for other TRVs.
-- **Séance mode.** While you're away, Thermomancer runs heating experiments that you start yourself, so it learns faster. You tell it when you'll be back, and the room is at temperature by then.
+- **Continuous learning.** Every minute Thermomancer heats a room teaches it something, so the model keeps improving and follows the seasons on its own.
+- **Séance mode.** While you're away, Thermomancer runs heating experiments that you start yourself, so it learns faster and sees conditions everyday heating rarely reaches. You tell it when you'll be back, and the room is at temperature by then.
 - **Confidence tracking.** If the model's predictions start drifting, for example because furniture moved or the season changed, you get a notification suggesting another séance.
 - **Built-in Lovelace card and sidebar panel.** These show the forecast, the learned parameters and the confidence for each room, with no separate install.
 - **Safety first.** Hard limits on temperature and valve position, and frost protection. If anything looks wrong, Thermomancer falls back to a safe state.
@@ -49,18 +50,20 @@ The séance stops early, and puts the TRV back, if you switch it off, the room s
 
 ## Learning
 
-After every séance, every night at 03:17, and whenever you press **Learn now**, Thermomancer fits a small model of each room to up to 60 days of its own recordings. The fit runs in the background, so Home Assistant isn't slowed down. The model has two temperatures, the room air and the radiator (as the TRV's own sensor sees it):
+After every séance, every night at 03:17, and whenever you press **Learn now**, Thermomancer fits a small model of each room to up to 60 days of its own recordings. Recent data weighs more: a recording three weeks old counts half as much as today's, so the model follows the seasons. The fit runs in the background, so Home Assistant isn't slowed down. The model has two temperatures, the room air and the radiator (as the TRV's own sensor sees it):
 
 - the room warms from the radiator and from other heat sources, and loses heat to the outside;
 - the radiator warms with the valve opening and gives its heat to the room.
 
-The radiator part can only be learned from séances, because outside one the TRV moves its valve internally and nobody knows where it is. Ordinary recorded history still helps with the room part.
+The radiator part needs the real valve position. That is known whenever Thermomancer holds the valve: during a séance, and all the time it heats the room. In a room set to *Learn only*, the TRV moves its valve internally and nobody knows where it is, so only séances teach the radiator part there. Every recorded minute still helps with the room part.
 
-The model is then tested on séance data it hasn't seen: the séance hours are cut into blocks, each block is predicted by a model fitted without it, and 1-hour and 3-hour forecasts are compared with what happened, and with simply assuming *the temperature stays the same*. This test needs at least 8 hours of séance data.
+So séances aren't required: a room that Thermomancer heats learns from everyday life, the daily drop to eco and back to comfort included. Séances make it faster and better, because they push the room through conditions everyday heating rarely produces, such as heating flat out from cold or a long stretch with the valve shut.
+
+The model is then tested on data it hasn't seen: the hours with a known valve are cut into blocks, each block is predicted by a model fitted without it, and 1-hour and 3-hour forecasts are compared with what happened, and with simply assuming *the temperature stays the same*. This test needs at least 8 hours with a known valve.
 
 | Entity | What it shows |
 |---|---|
-| **Model confidence** | 0 to 100%: accuracy at 3 hours, how much better than "stays the same" it does, and how many séance hours it has (full marks at 24 h). The attributes hold the errors, the fitted coefficients and the learned reheat lead. |
+| **Model confidence** | 0 to 100%: accuracy at 3 hours, how much better than "stays the same" it does, and how much data it has: full marks at 24 séance hours, or 72 hours of everyday heating, or a mix (an hour of heating counts a third of a séance hour, because it varies less). The attributes hold the errors, the fitted coefficients and the learned reheat lead. |
 | **Warm-up time** | Minutes to reach the return temperature from right now with the valve fully open. |
 | **Heat loss** | Watts lost to the outside per °C of difference. Only known when a heat source with a power sensor (such as a PC plug) varied during the recordings. |
 | **Cooling time constant** | Hours for the room to cover 63% of the gap to the outdoor temperature with the heating off. |
@@ -154,7 +157,7 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 | Phase | What | Status |
 |---|---|---|
 | 0 | Repository, skeleton integration, CI | ✅ |
-| 1 | Offline model fitting on recorded history | ✅ ordinary history turned out too flat to learn from, so the model learns from séances |
+| 1 | Offline model fitting on recorded history | ✅ history with the TRV in charge was too flat to learn from; the model learns from séances and Thermomancer's own heating |
 | 2 | Rooms, observation store and séance mode | ✅ |
 | 3 | Learning from séances: model, validation, confidence, learned reheat time | ✅ (gate: ±0.3 °C at 3 hours on unseen séances) |
 | 4 | Shadow mode: predict and score every 5 minutes, control nothing | ✅ |

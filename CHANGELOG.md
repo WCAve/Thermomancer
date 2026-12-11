@@ -6,6 +6,12 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Thermomancer learns continually, no séances required. Minutes in which heating control sets the valve now count as learning data, just like séance minutes, for fitting, for the accuracy check (still at least 8 hours) and for shadow scoring. Confidence gets full marks for data at 24 séance hours, 72 hours of heating, or a mix. Séances remain the way to learn faster.
+- Recent recordings weigh more than old ones (half as much after three weeks), so the model follows the seasons.
+- The confidence sensor has new attributes `learning_hours` and `control_hours`; the panel shows both.
+
 ### Fixed
 
 - TRVs are now actually handed back when Home Assistant shuts down. The hand-back ran at the same moment ZHA closed the Zigbee radio, so it failed and only happened after the restart. It now runs first, before any integration stops, and gives up after 15 seconds.

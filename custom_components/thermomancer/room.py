@@ -358,7 +358,8 @@ class Room:
 
     def _shadow_minute(self, now: datetime, r: Readings) -> None:
         """Feed the shadow scorer; on each new 5-minute step, refresh the forecast."""
-        known_valve = r.valve if self.planner is not None else None
+        # The valve is real whenever Thermomancer holds it (séance or heating control).
+        known_valve = r.valve if self.owner is not None else None
         closed = self.shadow.add_minute(
             now.timestamp(),
             r.t_room,
