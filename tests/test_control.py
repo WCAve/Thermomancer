@@ -400,3 +400,17 @@ async def test_migration_switches_control_on(hass: HomeAssistant) -> None:
     subentry = next(iter(entry.subentries.values()))
     assert subentry.data["control_enabled"] is True
     assert next(iter(entry.runtime_data.rooms.values())).control_enabled
+
+
+async def test_a_new_target_acts_right_away(hass: HomeAssistant, freezer) -> None:
+    """Lowering the target closes the valve now, not at the next 5-minute step."""
+    _, _, home = await setup(hass, control_enabled=True)
+    await _set_target(hass, 24.0)
+    await tick(hass, freezer)
+    assert home.valve() == 100
+    await _set_target(hass, 17.0)
+    await hass.async_block_till_done()
+    assert home.valve() == 0
+    await _set_target(hass, 24.0)
+    await hass.async_block_till_done()
+    assert home.valve() == 100

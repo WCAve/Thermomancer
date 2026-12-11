@@ -180,6 +180,7 @@ class Room:
         self.safety_rule: str | None = None
         self._pi = PIController()
         self._last_control: datetime | None = None
+        self._force_replan = False
         # Health
         self.issues: set[str] = set()
         self._trv_missing_since: datetime | None = None
@@ -270,6 +271,7 @@ class Room:
         self.override_target = target
         self.override_until = self.schedule.next_change(now) or now + timedelta(hours=24)
         self.save_state()
+        self.replan_now()
         self.notify_listeners()
 
     def set_schedule(self, schedule: Schedule) -> None:
@@ -277,6 +279,21 @@ class Room:
         self.schedule = schedule
         self.override_target = self.override_until = None
         self.save_state()
+        self.replan_now()
+        self.notify_listeners()
+
+    def replan_now(self) -> None:
+        """Act on a new target right away instead of at the next 5-minute control step."""
+        self._force_replan = True
+        if self.control_active and not self._busy.locked():
+            self.hass.async_create_task(self._control_now(), eager_start=False)
+
+    async def _control_now(self) -> None:
+        if self._busy.locked():
+            return  # the tick or a mode change is running; the next tick replans
+        async with self._busy:
+            if self.control_active and self.readings is not None and not self.restore_pending:
+                await self._run_control(dt_util.now(), self.readings)
         self.notify_listeners()
 
     @property
@@ -520,13 +537,16 @@ class Room:
             frost=FROST_PROTECTION,
             hard_max=HARD_MAX_TEMPERATURE,
         )
-        due = self._last_control is None or now - self._last_control >= timedelta(
-            minutes=CONTROL_EVERY_MINUTES
+        due = (
+            self._force_replan
+            or self._last_control is None
+            or now - self._last_control >= timedelta(minutes=CONTROL_EVERY_MINUTES)
         )
         wish = self._last_written if self._last_written is not None else 0.0
         if due and r.t_room is not None and not r.room_stale:
             wish = await self._control_wish(now, r)
             self._last_control = now
+            self._force_replan = False
         valve, rule = apply_safety(wish, safety)
         self.safety_rule = rule
         await self._write_valve(valve, now)
@@ -586,6 +606,9 @@ class Room:
                 self.set_override(target)
             self.save_state()
             await self._sync_control()
+            self._force_replan = True
+            if self.control_active and self.readings is not None:
+                await self._run_control(dt_util.now(), self.readings)
         self.notify_listeners()
 
     async def _sync_control(self) -> None:
