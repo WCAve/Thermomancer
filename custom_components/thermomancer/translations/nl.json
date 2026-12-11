@@ -158,7 +158,7 @@
       "fields": {
         "schedule": {
           "name": "Schema",
-          "description": "Lijst met regels zoals {\"days\": [\"mon\", \"fri\"], \"time\": \"07:00\", \"preset\": \"comfort\"}."
+          "description": "Een lijst met regels, elk met een tijd (UU:MM), een voorinstelling en eventueel de dagen waarop ze geldt (mon t/m sun)."
         }
       }
     }

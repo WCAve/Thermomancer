@@ -158,7 +158,7 @@
       "fields": {
         "schedule": {
           "name": "Schedule",
-          "description": "List of entries such as {\"days\": [\"mon\", \"fri\"], \"time\": \"07:00\", \"preset\": \"comfort\"}."
+          "description": "A list of entries, each with a time (HH:MM), a preset and optionally the days it applies to (mon to sun)."
         }
       }
     }
