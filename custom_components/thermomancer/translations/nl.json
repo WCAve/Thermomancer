@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Thermomancer",
+        "description": "Stel Thermomancer in, de zelflerende thermostaat. Na de installatie voeg je kamers toe."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Thermomancer is al ingesteld."
+    }
+  }
+}

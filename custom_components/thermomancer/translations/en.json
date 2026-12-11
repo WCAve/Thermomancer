@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Thermomancer",
+        "description": "Set up Thermomancer, the self-learning thermostat. You will add rooms after setup."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Thermomancer is already set up."
+    }
+  }
+}
