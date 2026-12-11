@@ -1,0 +1,169 @@
+"""Tests for the room model, on a simulated house whose physics we know."""
+
+from __future__ import annotations
+
+import math
+import random
+
+from custom_components.thermomancer.model import (
+    ModelFit,
+    Row,
+    confidence,
+    fit_room,
+    resample,
+)
+
+# The "true" house, per hour.
+TRUE = {"a": 0.08, "b": 0.1, "c": 1.5, "d": 0.2, "e": 40.0, "f": 1.6, "g": 0.0}
+START = 1_800_000_000.0
+
+
+def simulate(
+    hours: float,
+    *,
+    seance: bool = True,
+    seed: int = 1,
+    noise: float = 0.03,
+    window_minutes: tuple[int, int] | None = None,
+    start: float = START,
+    pc: bool = True,
+) -> list[Row]:
+    """Minute rows from a known 2-node house with valve steps, sun-free."""
+    rng = random.Random(seed)
+    t_room, t_rad = 20.0, 22.0
+    valve = 0.0
+    rows = []
+    levels = [0, 10, 20, 35, 60, 100]
+    for m in range(int(hours * 60)):
+        if seance and m % 75 == 0:
+            valve = rng.choice(levels)
+        # Stay inside the comfort band, like the séance planner does.
+        if seance and t_room > 23.5:
+            valve = 0.0
+        elif seance and t_room < 17.5:
+            valve = 100.0
+        if not seance:
+            valve = 100.0  # the TRV regulates internally; the number means nothing
+        t_out = 5.0 + 3.0 * math.sin(2 * math.pi * m / 1440)
+        p_kw = (0.15 if (m // 200) % 2 else 0.0) if pc else 0.0
+        u = valve / 100 if seance else (0.3 if t_room < 21 else 0.0)
+        open_ = window_minutes is not None and window_minutes[0] <= m < window_minutes[1]
+        loss = 3.0 if open_ else 0.0
+        d_room = (
+            TRUE["a"] * (t_rad - t_room)
+            + (TRUE["b"] + loss) * (t_out - t_room)
+            + TRUE["c"] * p_kw
+            + TRUE["d"]
+        )
+        d_rad = TRUE["e"] * u - TRUE["f"] * (t_rad - t_room) + TRUE["g"]
+        t_room += d_room / 60
+        t_rad += d_rad / 60
+        rows.append(
+            Row(
+                ts=start + 60 * m,
+                t_room=round(t_room + rng.gauss(0, noise), 1),
+                t_radiator=round(t_rad + rng.gauss(0, noise), 1),
+                t_outdoor=round(t_out, 1),
+                valve=valve,
+                heat_power=round(p_kw * 1000),
+                window_open=open_,
+                mode="seance_experimenting" if seance else "observe",
+            )
+        )
+    return rows
+
+
+def test_resample_averages_and_flags() -> None:
+    rows = simulate(1, window_minutes=(10, 20))
+    series = resample(rows)
+    assert len(series) == 12
+    assert series.seance.all()
+    # Steps containing an open window are not used.
+    assert not series.usable[2] and not series.usable[3]
+    assert series.usable[0]
+
+
+def test_observe_rows_have_unknown_valve() -> None:
+    series = resample(simulate(1, seance=False))
+    assert not series.seance.any()
+
+
+def test_no_rows() -> None:
+    fit = fit_room([])
+    assert fit.status == "no_data"
+    assert not fit.usable
+
+
+def test_observe_only_needs_seance_data() -> None:
+    fit = fit_room(simulate(24, seance=False))
+    assert fit.status == "need_seance_data"
+    assert fit.confidence == 0
+
+
+def test_recovers_physics_and_beats_persistence() -> None:
+    fit = fit_room(simulate(48), now=START)
+    assert fit.status == "fitted"
+    k = fit.coefficients
+    for name in ("a", "b", "e", "f"):
+        assert abs(k[name] - TRUE[name]) / TRUE[name] < 0.35, (name, k[name])
+    assert fit.seance_hours > 40
+    assert fit.forecasts > 50
+    assert fit.rmse_3h is not None and fit.persistence_3h is not None
+    assert fit.rmse_3h < fit.persistence_3h
+    assert fit.gate_passed
+    assert fit.confidence > 60
+    # Heat loss: b / c in kW/°C, so 67 W/°C for the true house.
+    assert fit.heat_loss_w_per_k is not None
+    assert 35 < fit.heat_loss_w_per_k < 110
+
+
+def test_short_seance_fits_but_is_not_validated() -> None:
+    fit = fit_room(simulate(6))
+    assert fit.usable
+    assert fit.rmse_3h is None
+    assert fit.confidence == 0
+
+
+def test_no_heat_source_means_unknown_heat_loss() -> None:
+    fit = fit_room(simulate(24, pc=False))
+    assert fit.usable
+    assert fit.heat_loss_w_per_k is None
+    assert fit.outdoor_time_constant_h is not None
+
+
+def test_open_window_does_not_spoil_the_fit() -> None:
+    rows = simulate(48, window_minutes=(600, 700))
+    fit = fit_room(rows)
+    assert abs(fit.coefficients["b"] - TRUE["b"]) / TRUE["b"] < 0.35
+
+
+def test_warmup_time() -> None:
+    fit = fit_room(simulate(48))
+    cold = fit.warmup_minutes(17.0, 17.0, 21.0, 5.0)
+    warm = fit.warmup_minutes(20.0, 20.0, 21.0, 5.0)
+    assert cold is not None and warm is not None
+    assert 0 < warm < cold < 12 * 60
+    assert fit.warmup_minutes(22.0, 30.0, 21.0, 5.0) == 0
+    # A target the radiator can never reach.
+    assert fit.warmup_minutes(17.0, 17.0, 60.0, 5.0) is None
+
+
+def test_round_trip() -> None:
+    fit = fit_room(simulate(24), now=START)
+    again = ModelFit.from_dict(fit.as_dict() | {"unknown": 1})
+    assert again == fit
+
+
+def test_confidence_scales() -> None:
+    perfect = ModelFit(rmse_3h=0.1, persistence_3h=1.0, seance_hours=30)
+    assert confidence(perfect) == 100
+    thin = ModelFit(rmse_3h=0.1, persistence_3h=1.0, seance_hours=6)
+    assert confidence(thin) == 25
+    worse = ModelFit(rmse_3h=0.5, persistence_3h=0.4, seance_hours=30)
+    assert confidence(worse) == 0
+
+
+def test_one_evening_is_enough_to_validate() -> None:
+    fit = fit_room(simulate(9, seed=9))
+    assert fit.rmse_3h is not None
+    assert fit.forecasts > 0

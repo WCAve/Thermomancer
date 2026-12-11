@@ -12,6 +12,8 @@ import threading
 from dataclasses import astuple, dataclass
 from pathlib import Path
 
+from .model import Row
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples (
     room_id TEXT NOT NULL,
@@ -95,3 +97,18 @@ class ObservationStore:
                 (room_id, f"{mode_prefix}%"),
             )
             return int(cur.fetchone()[0])
+
+    def fetch(self, room_id: str, since: float) -> list[Row]:
+        """All samples for a room from a unix time on, oldest first."""
+        with self._lock:
+            if self._conn is None:
+                return []
+            cur = self._conn.execute(
+                "SELECT ts, t_room, t_radiator, t_outdoor, valve, heat_power, window_open, mode "
+                "FROM samples WHERE room_id = ? AND ts >= ? ORDER BY ts",
+                (room_id, since),
+            )
+            return [
+                Row(ts, t_room, t_rad, t_out, valve, power, bool(window), mode or "")
+                for ts, t_room, t_rad, t_out, valve, power, window, mode in cur.fetchall()
+            ]

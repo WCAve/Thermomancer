@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import EntityCategory, UnitOfTime
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -23,7 +23,15 @@ async def async_setup_entry(
     """Add status sensors for every room."""
     for room in entry.runtime_data.rooms.values():
         async_add_entities(
-            [SeancePhaseSensor(room), SeanceMinutesSensor(room)], config_subentry_id=room.id
+            [
+                SeancePhaseSensor(room),
+                SeanceMinutesSensor(room),
+                ConfidenceSensor(room),
+                HeatLossSensor(room),
+                OutdoorTimeConstantSensor(room),
+                WarmupSensor(room),
+            ],
+            config_subentry_id=room.id,
         )
 
 
@@ -76,3 +84,103 @@ class SeanceMinutesSensor(RoomEntity, SensorEntity):
     def native_value(self) -> int:
         """Minutes of séance data."""
         return self.room.seance_minutes
+
+
+class ConfidenceSensor(RoomEntity, SensorEntity):
+    """How much the room model can be trusted, with the evidence as attributes."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:brain"
+
+    def __init__(self, room) -> None:
+        """Create the sensor."""
+        super().__init__(room, "model_confidence")
+
+    @property
+    def native_value(self) -> int | None:
+        """0..100, or unknown before the first fit."""
+        return self.room.model.confidence if self.room.model is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Validation numbers and the fitted coefficients."""
+        fit = self.room.model
+        if fit is None:
+            return {}
+        lead = self.room.learned_recovery_lead
+        return {
+            "status": fit.status,
+            "gate_passed": fit.gate_passed,
+            "seance_hours": fit.seance_hours,
+            "recorded_hours": fit.total_hours,
+            "error_1h": fit.rmse_1h,
+            "error_3h": fit.rmse_3h,
+            "persistence_error_1h": fit.persistence_1h,
+            "persistence_error_3h": fit.persistence_3h,
+            "forecasts_checked": fit.forecasts,
+            "learned_reheat_minutes": int(lead.total_seconds() // 60) if lead else None,
+            "fitted_at": fit.fitted_at,
+            **{f"coefficient_{k}": v for k, v in fit.coefficients.items()},
+        }
+
+
+class _ModelValueSensor(RoomEntity, SensorEntity):
+    """A number derived from the room model; unknown until the model has one."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+
+class HeatLossSensor(_ModelValueSensor):
+    """Heat lost to outside per degree of difference (needs a heat source with watts)."""
+
+    _attr_native_unit_of_measurement = f"{UnitOfPower.WATT}/°C"
+    _attr_icon = "mdi:home-thermometer-outline"
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, room) -> None:
+        """Create the sensor."""
+        super().__init__(room, "heat_loss")
+
+    @property
+    def native_value(self) -> float | None:
+        """W/°C."""
+        fit = self.room.model
+        return fit.heat_loss_w_per_k if fit is not None and fit.usable else None
+
+
+class OutdoorTimeConstantSensor(_ModelValueSensor):
+    """How quickly the room drifts toward the outdoor temperature."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_icon = "mdi:timer-sand"
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, room) -> None:
+        """Create the sensor."""
+        super().__init__(room, "cooling_time_constant")
+
+    @property
+    def native_value(self) -> float | None:
+        """Hours."""
+        fit = self.room.model
+        return fit.outdoor_time_constant_h if fit is not None and fit.usable else None
+
+
+class WarmupSensor(RoomEntity, SensorEntity):
+    """Predicted time to reach the return temperature from now, valve fully open."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_icon = "mdi:radiator"
+
+    def __init__(self, room) -> None:
+        """Create the sensor."""
+        super().__init__(room, "warmup_time")
+
+    @property
+    def native_value(self) -> int | None:
+        """Minutes, or unknown without a model or when out of reach."""
+        return self.room.warmup_minutes

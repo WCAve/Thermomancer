@@ -6,6 +6,23 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Added
+
+- Learning: after every séance, nightly and on request, each room's model is fitted to up to 60 days of its own recordings in the background, then tested on séance data it hasn't seen against "the temperature stays the same".
+- Sensors per room: model confidence (with errors and coefficients as attributes), warm-up time, heat loss and cooling time constant.
+- A **Learn now** button per room.
+- A notification after every séance summarising what was learned.
+- Diagnostics download with each room's configuration, readings and model.
+
+### Changed
+
+- Once a room's model passes its accuracy check (within ±0.3 °C at 3 hours on unseen séances, and better than "stays the same"), séances time the reheat from the model instead of the configured lead.
+- Requires numpy (already part of Home Assistant).
+
+## [0.1.0]
+
 ### Added
 
 - Rooms, added as subentries of the Thermomancer entry: temperature sensor, TRV, valve opening and closing entities, heat sources, window sensors, comfort limits.

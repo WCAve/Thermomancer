@@ -1,12 +1,15 @@
 """Thermomancer: a self-learning thermostat for Home Assistant.
 
-This version records observations for every configured room and runs séance
-mode on request. It does not regulate rooms by itself yet.
+This version records observations for every configured room, runs séance mode on
+request and learns a model of each room from what it recorded. It does not regulate
+rooms by itself yet.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -15,7 +18,7 @@ from pathlib import Path
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -23,16 +26,20 @@ from .const import (
     CONF_OUTDOOR_SENSOR,
     DB_FILENAME,
     DOMAIN,
+    LEARN_HOUR,
+    LEARN_MINUTE,
+    LEARN_WINDOW,
     STORAGE_DIR,
     SUBENTRY_ROOM,
     TICK_INTERVAL,
 )
+from .model import ModelFit, fit_room
 from .room import Room
 from .store import ObservationStore, Sample
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.DATETIME, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.BUTTON, Platform.DATETIME, Platform.SENSOR, Platform.SWITCH]
 STATE_VERSION = 1
 
 
@@ -45,6 +52,8 @@ class ThermomancerData:
     state_store: Store | None = None
     pending: list[Sample] = field(default_factory=list)
     tick: Callable[[datetime], Awaitable[None]] | None = None
+    learn: Callable[[Room], Awaitable[ModelFit | None]] | None = None
+    learn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 type ThermomancerConfigEntry = ConfigEntry[ThermomancerData]
@@ -110,11 +119,87 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             await hass.async_add_executor_job(db.add, batch)
 
     data.tick = _tick
+
+    async def _flush() -> None:
+        if data.pending:
+            batch, data.pending[:] = list(data.pending), []
+            await hass.async_add_executor_job(db.add, batch)
+
+    async def _learn(room: Room) -> ModelFit | None:
+        """Refit one room's model from its stored history, off the event loop."""
+        async with data.learn_lock:
+            await _flush()
+            now = time.time()
+            since = now - LEARN_WINDOW.total_seconds()
+
+            def work() -> ModelFit:
+                return fit_room(db.fetch(room.id, since), now=now)
+
+            try:
+                fit = await hass.async_add_executor_job(work)
+            except Exception:
+                _LOGGER.exception("%s: learning failed", room.name)
+                return None
+            room.model = fit
+            room.notify_listeners()
+            _LOGGER.debug("%s: learned %s", room.name, fit.as_dict())
+            return fit
+
+    data.learn = _learn
+
+    async def _learn_all(*_: object) -> None:
+        for room in list(data.rooms.values()):
+            await _learn(room)
+
+    def _after_seance(room: Room) -> Callable[[], None]:
+        async def learn_and_report() -> None:
+            fit = await _learn(room)
+            if fit is not None:
+                room.notify(_summary(fit), topic="learned")
+
+        @callback
+        def schedule() -> None:
+            entry.async_create_background_task(
+                hass, learn_and_report(), f"{DOMAIN}_learn_{room.id}"
+            )
+
+        return schedule
+
+    for room in data.rooms.values():
+        room.on_seance_end = _after_seance(room)
+
+    entry.async_create_background_task(hass, _learn_all(), f"{DOMAIN}_learn_startup")
+    entry.async_on_unload(
+        async_track_time_change(hass, _learn_all, hour=LEARN_HOUR, minute=LEARN_MINUTE, second=0)
+    )
     entry.async_on_unload(async_track_time_interval(hass, _tick, TICK_INTERVAL))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+def _summary(fit: ModelFit) -> str:
+    """Plain-language result of learning after a séance."""
+    if fit.status != "fitted":
+        return (
+            "Learning: not enough séance data yet to fit a model. "
+            "Longer séances (a few hours with the room changing temperature) help most."
+        )
+    lines = [f"Learned from {fit.seance_hours:g} hours of séance data."]
+    if fit.rmse_3h is None:
+        lines.append(
+            "The model is fitted but not checked yet: that needs at least 8 hours of séance data."
+        )
+    else:
+        lines.append(
+            f"3-hour predictions are off by {fit.rmse_3h:.2f} °C on average, against "
+            f"{fit.persistence_3h:.2f} °C for 'the temperature stays the same'."
+        )
+        lines.append(f"Confidence: {fit.confidence}%.")
+        if fit.gate_passed:
+            lines.append("The model passed its accuracy check and now times the reheat itself.")
+    return " ".join(lines)
 
 
 async def _async_reload(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> None:
