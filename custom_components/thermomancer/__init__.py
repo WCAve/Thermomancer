@@ -16,8 +16,8 @@ from datetime import datetime
 from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
@@ -150,6 +150,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
 
     data.tick = _tick
 
+    async def _watchdog(now: datetime) -> None:
+        for room in list(data.rooms.values()):
+            try:
+                await room.async_watchdog(dt_util.now())
+            except Exception:
+                _LOGGER.exception("%s: watchdog failed", room.name)
+
+    async def _shutdown(_event: Event) -> None:
+        await asyncio.gather(
+            *(room.async_shutdown() for room in data.rooms.values()), return_exceptions=True
+        )
+        if data.state_store is not None:
+            await data.state_store.async_save(_state(data))
+
     async def _flush() -> None:
         if data.pending:
             batch, data.pending[:] = list(data.pending), []
@@ -203,6 +217,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         async_track_time_change(hass, _learn_all, hour=LEARN_HOUR, minute=LEARN_MINUTE, second=0)
     )
     entry.async_on_unload(async_track_time_interval(hass, _tick, TICK_INTERVAL))
+    entry.async_on_unload(async_track_time_interval(hass, _watchdog, TICK_INTERVAL))
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _shutdown))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

@@ -76,6 +76,10 @@ _LOGGER = logging.getLogger(__name__)
 VALVE_TOLERANCE = 2.0
 # Warn the user when the TRV still isn't handed back after this many minutes of retries.
 RESTORE_WARN_AFTER = 15
+# Hand the TRV back when a room's minute tick hasn't completed for this long.
+WATCHDOG_AFTER = timedelta(minutes=10)
+# How long a restore may take before the watchdog or shutdown gives up on it.
+RESTORE_TIMEOUT = 20
 # Give the TRV this long to report a value we wrote before checking for conflicts.
 WRITE_SETTLE = timedelta(minutes=3)
 
@@ -190,6 +194,10 @@ class Room:
         self._last_write_at: datetime | None = None
         self._listeners: list[Callable[[], None]] = []
         self._busy = asyncio.Lock()
+        # Watchdog: when the last minute tick completed, and whether it has tripped.
+        self.last_tick: datetime = dt_util.now()
+        self.watchdog_tripped = False
+        self._stopping = False
 
     # ----------------------------------------------------------------- listeners
 
@@ -407,7 +415,7 @@ class Room:
 
     async def async_tick(self, now: datetime) -> None:
         """Called every minute."""
-        if self._busy.locked():
+        if self._busy.locked() or self._stopping:
             return
         async with self._busy:
             r = self.read(now)
@@ -448,6 +456,8 @@ class Room:
                     mode=mode,
                 )
             )
+            self.last_tick = now
+            self.watchdog_tripped = False
             self.notify_listeners()
 
     async def _run_seance(self, now: datetime, r: Readings) -> None:
@@ -912,6 +922,81 @@ class Room:
                 "take the values. It keeps trying every minute. Check the radiator valve.",
                 topic="restore",
             )
+
+    async def _restore_with_timeout(self) -> bool:
+        """Restore without waiting for the room's lock, giving up after RESTORE_TIMEOUT."""
+        try:
+            return await asyncio.wait_for(self.async_restore(), RESTORE_TIMEOUT)
+        except TimeoutError:
+            _LOGGER.error("%s: putting the TRV back timed out", self.name)
+            self.restore_pending = True
+            return False
+
+    async def async_watchdog(self, now: datetime) -> None:
+        """Hand the TRV back if this room's minute tick has stopped completing.
+
+        Runs on its own timer and never waits for the room's lock, so a tick that hangs
+        (or keeps failing) can't leave the valve wherever it was last set.
+        """
+        if self.owner is None or self._stopping or now - self.last_tick < WATCHDOG_AFTER:
+            return
+        first = not self.watchdog_tripped
+        self.watchdog_tripped = True
+        if first:
+            minutes = int((now - self.last_tick).total_seconds() // 60)
+            _LOGGER.error(
+                "%s: no control step completed for %d minutes, handing the TRV back",
+                self.name,
+                minutes,
+            )
+        if self.planner is not None:
+            self.planner = None
+            self.decision = None
+        self.control_stopped = "Thermomancer's control loop stopped responding"
+        restored = await self._restore_with_timeout()
+        self.save_state()
+        if first:
+            back = (
+                "The TRV is back to how it was before."
+                if restored
+                else "The TRV isn't responding; Thermomancer keeps trying to put it back."
+            )
+            self.notify(
+                f"Thermomancer stopped heating {self.name}: its control loop stopped "
+                f"responding. {back} Check the log for errors, then press Heat or Off on "
+                "the room's thermostat to start again.",
+                topic="control",
+            )
+        self.notify_listeners()
+
+    async def async_shutdown(self) -> None:
+        """Home Assistant is stopping: put the TRV back so it isn't left at 30 °C.
+
+        Best effort: if the TRV doesn't take it in time, the snapshot stays and the
+        restore happens at the next start, as before. Heating control takes over again
+        after the restart; a running séance ends.
+        """
+        self._stopping = True
+        if self.owner is None:
+            return
+        seance = self.planner is not None
+        self.planner = None
+        self.decision = None
+        restored = await self._restore_with_timeout()
+        if seance:
+            self.notify(
+                "Séance stopped: Home Assistant is shutting down. "
+                + (
+                    "The TRV is back to how it was before the séance."
+                    if restored
+                    else "Thermomancer puts the TRV back when Home Assistant starts again."
+                )
+            )
+        _LOGGER.info(
+            "%s: %s at shutdown",
+            self.name,
+            "TRV handed back" if restored else "TRV not handed back yet, will retry at start",
+        )
 
     def notify(self, message: str, topic: str = "seance") -> None:
         """Show a persistent notification; one per room and topic."""
