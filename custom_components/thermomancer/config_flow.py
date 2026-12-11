@@ -21,6 +21,7 @@ from .const import (
     CONF_COMFORT_TEMPERATURE,
     CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
+    CONF_KEEP_DAYS,
     CONF_LEARN_ONLY,
     CONF_NAME,
     CONF_OUTDOOR_SENSOR,
@@ -36,11 +37,13 @@ from .const import (
     DEFAULT_COMFORT_MIN,
     DEFAULT_COMFORT_TEMPERATURE,
     DEFAULT_ECO_TEMPERATURE,
+    DEFAULT_KEEP_DAYS,
     DEFAULT_RECOVERY_LEAD,
     DEFAULT_RETURN_TEMPERATURE,
     DOMAIN,
     FROST_PROTECTION,
     HARD_MAX_TEMPERATURE,
+    KEEP_DAYS_OPTIONS,
     NAME,
     SUBENTRY_ROOM,
 )
@@ -52,11 +55,19 @@ def _hub_schema(defaults: dict[str, Any]) -> vol.Schema:
         if defaults.get(CONF_OUTDOOR_SENSOR)
         else vol.Optional(CONF_OUTDOOR_SENSOR)
     )
+    keep = str(defaults.get(CONF_KEEP_DAYS, DEFAULT_KEEP_DAYS))
     return vol.Schema(
         {
             key: selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
-            )
+            ),
+            vol.Required(CONF_KEEP_DAYS, default=keep): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=list(KEEP_DAYS_OPTIONS),
+                    translation_key=CONF_KEEP_DAYS,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
         }
     )
 

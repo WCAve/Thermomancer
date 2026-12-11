@@ -6,6 +6,19 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Recordings are pruned every night after learning. Minutes older than three months are merged into one row per 5 minutes (5-minute stretches with a séance minute in them after a year), and rows older than the new *Keep recordings for* setting (1, 2 or 5 years, or forever; 2 years by default) are deleted.
+- Repairs issues for TRV settings that defeat the frost backstop: a local temperature offset, or the TRV's external temperature sensor switched on. Their **Fix** button sets the offset to 0 or switches the external sensor off, after you confirm. Another issue warns when a TRV held at 7 °C reads less than 2 °C above that.
+- A Repairs issue when valve changes haven't reached the TRV for 5 minutes.
+- The diagnostics download now includes each room's control state, the TRV and valve entities as Home Assistant sees them, open issues, last-day prediction accuracy, minutes recorded per mode and the database size.
+
+### Fixed
+
+- A valve change that fails (a Zigbee timeout) no longer breaks the room's control step. It used to, every minute, until the watchdog handed the TRV back after 10 minutes; now it is retried every minute and control carries on. A takeover the TRV doesn't accept is undone and tried again a minute later, and a séance that can't take over says so.
+- Recordings are kept in memory and written later when the database is locked, instead of being lost.
+- An unreadable observation database is moved aside and a new one started, with a notification, instead of stopping Thermomancer from loading.
+
 ## [0.5.0] - 2026-12-11
 
 ### Changed

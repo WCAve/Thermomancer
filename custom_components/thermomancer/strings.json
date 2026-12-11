@@ -5,13 +5,21 @@
         "title": "Thermomancer",
         "description": "Set up Thermomancer, the self-learning thermostat. Add rooms after setup.",
         "data": {
-          "outdoor_sensor": "Outdoor temperature sensor"
+          "outdoor_sensor": "Outdoor temperature sensor",
+          "keep_days": "Keep recordings for"
+        },
+        "data_description": {
+          "keep_days": "Recordings older than three months are merged into one row per 5 minutes (séance recordings after a year) and deleted after this. The model only reads the last 60 days."
         }
       },
       "reconfigure": {
         "title": "Thermomancer settings",
         "data": {
-          "outdoor_sensor": "Outdoor temperature sensor"
+          "outdoor_sensor": "Outdoor temperature sensor",
+          "keep_days": "Keep recordings for"
+        },
+        "data_description": {
+          "keep_days": "Recordings older than three months are merged into one row per 5 minutes (séance recordings after a year) and deleted after this. The model only reads the last 60 days."
         }
       }
     },
@@ -202,6 +210,56 @@
     "trv_unavailable": {
       "title": "{room}: radiator thermostat unavailable",
       "description": "The TRV or its valve entity for {room} has been unavailable for {minutes} minutes, so Thermomancer can't read or move the valve. Check the TRV's battery and Zigbee connection. This issue clears by itself."
+    },
+    "valve_writes_failing": {
+      "title": "{room}: the TRV isn't accepting valve changes",
+      "description": "For {minutes} minutes, Thermomancer couldn't set the valve of {room}: {error}. It keeps trying every minute, but the valve stays where it was until a write gets through. Check the TRV's battery and Zigbee connection. This issue clears by itself."
+    },
+    "trv_offset": {
+      "title": "{room}: the TRV has a temperature offset",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{room}: the TRV has a temperature offset",
+            "description": "The TRV of {room} has a local temperature offset of {offset} °C, probably left over from another thermostat integration. Thermomancer holds the TRV at 7 °C as a frost backstop, so a negative offset can make the TRV think it's freezing and open the valve fully by itself. Submit to set the offset to 0."
+          }
+        },
+        "abort": {
+          "room_gone": "This room no longer exists.",
+          "trv_refused": "The TRV didn't accept the change. Check that it's online and try again.",
+          "setting_gone": "The setting couldn't be found on the TRV any more."
+        }
+      }
+    },
+    "trv_external_sensor": {
+      "title": "{room}: the TRV uses an external temperature sensor",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{room}: the TRV uses an external temperature sensor",
+            "description": "The TRV of {room} reads its temperature from an external value instead of its own sensor. Thermomancer doesn't update that value, so when it goes stale the TRV may think it's freezing and open the valve fully by itself. Submit to switch the external sensor off."
+          }
+        },
+        "abort": {
+          "room_gone": "This room no longer exists.",
+          "trv_refused": "The TRV didn't accept the change. Check that it's online and try again.",
+          "setting_gone": "The setting couldn't be found on the TRV any more."
+        }
+      }
+    },
+    "trv_reads_low": {
+      "title": "{room}: the TRV may open the valve by itself",
+      "description": "The TRV of {room} reads {reading} °C, close to the {setpoint} °C Thermomancer holds it at. Below that, the TRV opens the valve fully by itself and Thermomancer loses control. If the room really is this cold that's the frost backstop working; otherwise check the TRV's temperature offset and external sensor settings. This issue clears by itself."
+    }
+  },
+  "selector": {
+    "keep_days": {
+      "options": {
+        "365": "1 year",
+        "730": "2 years",
+        "1825": "5 years",
+        "0": "Forever"
+      }
     }
   }
 }

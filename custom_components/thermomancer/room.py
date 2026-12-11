@@ -14,6 +14,8 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
@@ -65,7 +67,14 @@ from .controller import (
     targets,
 )
 from .coverage import suggestion as coverage_suggestion
-from .health import ISSUE_DRIFT, HealthInput, evaluate
+from .health import (
+    ISSUE_DRIFT,
+    ISSUE_EXTERNAL,
+    ISSUE_OFFSET,
+    TRV_SETTING_ISSUES,
+    HealthInput,
+    evaluate,
+)
 from .model import H1, H3, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
 from .shadow import ShadowScorer, forecast
@@ -89,6 +98,15 @@ WRITE_SETTLE = timedelta(minutes=3)
 # Séance suggestions: only once a room has recorded this long, and at most this often.
 SUGGEST_AFTER_HOURS = 24.0
 SUGGEST_EVERY = timedelta(days=7)
+# TRV settings that fight the frost backstop, by the ZHA entity's translation key.
+TRV_SETTING_KEYS = {
+    ISSUE_OFFSET: "local_temperature_calibration",
+    ISSUE_EXTERNAL: "external_temperature_sensor",
+}
+
+
+class TakeoverFailed(HomeAssistantError):
+    """The TRV didn't accept the takeover; it has been put back (or will be)."""
 
 
 @dataclass
@@ -202,6 +220,11 @@ class Room:
         self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
         self._last_write_at: datetime | None = None
+        # The valve Thermomancer wants; differs from _last_written while a write fails.
+        self._wanted: float | None = None
+        # Minutes in a row a valve write (or takeover) failed, and the last error.
+        self.write_failures = 0
+        self.write_error: str | None = None
         # The TRV setpoint Thermomancer set at takeover (7 °C or 30 °C).
         self._held_at: float = TRV_SEANCE_SETPOINT
         self._listeners: list[Callable[[], None]] = []
@@ -543,17 +566,21 @@ class Room:
                 recent_scored_3h=recent.scored_3h,
                 room_stale=r.room_stale,
                 trv_missing_minutes=missing_minutes,
+                write_failures=self.write_failures,
+                write_error=self.write_error,
+                **self._trv_health(),
             ),
             self.issues,
         )
         for key, placeholders in wanted.items():
             drift = key == ISSUE_DRIFT
+            fixable = drift or key in TRV_SETTING_ISSUES
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
                 f"{key}_{self.id}",
-                is_fixable=drift,
-                data={"room_id": self.id, **placeholders} if drift else None,
+                is_fixable=fixable,
+                data={"room_id": self.id, "kind": key, **placeholders} if fixable else None,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key=key,
                 translation_placeholders={"room": self.name, **placeholders},
@@ -574,6 +601,52 @@ class Room:
         for key in self.issues - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{self.id}")
         self.issues = set(wanted)
+
+    def trv_settings(self) -> dict[str, str]:
+        """The TRV's setting entities that can fight the frost backstop, by issue key.
+
+        Found on the TRV's device by their ZHA translation keys (Sonoff TRVZB).
+        """
+        registry = er.async_get(self.hass)
+        trv = registry.async_get(self.trv)
+        if trv is None or trv.device_id is None:
+            return {}
+        wanted = {v: k for k, v in TRV_SETTING_KEYS.items()}
+        found: dict[str, str] = {}
+        for entry in er.async_entries_for_device(registry, trv.device_id):
+            if (key := wanted.get(entry.translation_key or "")) is not None:
+                found[key] = entry.entity_id
+        return found
+
+    def _trv_health(self) -> dict[str, Any]:
+        """TRV settings and readings for the health check (frost backstop rooms only)."""
+        if not self.steers_closing or self.learn_only:
+            return {}
+        get = self.hass.states.get
+        settings = self.trv_settings()
+        out: dict[str, Any] = {}
+        if (offset := settings.get(ISSUE_OFFSET)) is not None:
+            out["trv_offset"] = _float(get(offset))
+        if (external := settings.get(ISSUE_EXTERNAL)) is not None:
+            out["trv_external_sensor"] = (s := get(external)) is not None and s.state == STATE_ON
+        if self.owner is not None and self.readings is not None:
+            out["trv_reading"] = self.readings.t_radiator
+            out["trv_setpoint"] = self._held_at
+        return out
+
+    async def async_fix_trv_setting(self, kind: str) -> bool:
+        """Repairs Fix: set the offset to 0 or switch the external sensor off."""
+        entity_id = self.trv_settings().get(kind)
+        if entity_id is None:
+            return False
+        if kind == ISSUE_OFFSET:
+            await self._call("number", "set_value", {"entity_id": entity_id, "value": 0})
+        elif kind == ISSUE_EXTERNAL:
+            await self._call("switch", "turn_off", {"entity_id": entity_id})
+        else:
+            return False
+        _LOGGER.info("%s: %s fixed from Repairs", self.name, kind)
+        return True
 
     def clear_issues(self) -> None:
         """Remove this room's issues, for example when Thermomancer unloads."""
@@ -603,7 +676,8 @@ class Room:
             or self._last_control is None
             or now - self._last_control >= timedelta(minutes=CONTROL_EVERY_MINUTES)
         )
-        wish = self._last_written if self._last_written is not None else 0.0
+        # Between plans, keep going for the last wish (retrying it if its write failed).
+        wish = self._wanted if self._wanted is not None else 0.0
         if due and r.t_room is not None and not r.room_stale:
             wish = await self._control_wish(now, r)
             self._last_control = now
@@ -676,7 +750,10 @@ class Room:
         """Take the valve for control, or give it back, to match what's allowed."""
         want = self.control_blocked() is None
         if want and self.owner is None and not self.restore_pending and self.devices_ready():
-            await self._take_over("control")
+            try:
+                await self._take_over("control")
+            except TakeoverFailed:
+                return  # tried again next minute
             self._pi = PIController()
             self._last_control = None
             self.control_plan = None
@@ -800,20 +877,47 @@ class Room:
         )
 
     async def _write_valve(self, value: float, now: datetime) -> None:
+        """Set the valve. A write that fails (Zigbee timeout, TRV asleep) is retried
+        the next minute instead of breaking the tick; a run of failures is a Repairs issue.
+        """
         value = float(max(0, min(100, round(value))))
+        self._wanted = value
         if self._last_written == value:
             return
-        if self.steers_closing:
-            # The TRV sits below its setpoint-to-heat, so the closing degree is the valve.
-            await self._call(
-                "number", "set_value", {"entity_id": self.valve_closing, "value": 100 - value}
-            )
-        else:
-            await self._call(
-                "number", "set_value", {"entity_id": self.valve_opening, "value": value}
-            )
+        try:
+            if self.steers_closing:
+                # The TRV sits below its setpoint-to-heat, so the closing degree is the valve.
+                await self._call(
+                    "number", "set_value", {"entity_id": self.valve_closing, "value": 100 - value}
+                )
+            else:
+                await self._call(
+                    "number", "set_value", {"entity_id": self.valve_opening, "value": value}
+                )
+        except HomeAssistantError as err:
+            self._write_failed(err, f"setting the valve to {value:.0f}%")
+            return
+        self._write_ok()
         self._last_written = value
         self._last_write_at = now
+
+    def _write_failed(self, err: Exception, what: str) -> None:
+        self.write_failures += 1
+        self.write_error = str(err) or type(err).__name__
+        if self.write_failures == 1 or self.write_failures % 10 == 0:
+            _LOGGER.warning(
+                "%s: %s failed (%s), %d minute(s) in a row; retrying",
+                self.name,
+                what,
+                self.write_error,
+                self.write_failures,
+            )
+
+    def _write_ok(self) -> None:
+        if self.write_failures:
+            _LOGGER.info("%s: valve writes work again", self.name)
+        self.write_failures = 0
+        self.write_error = None
 
     def can_start(self, now: datetime) -> str | None:
         """Return why a séance can't start, or None if it can."""
@@ -849,7 +953,13 @@ class Room:
             )
             self.notify_listeners()
             return
-        await self._take_over("seance")
+        try:
+            await self._take_over("seance")
+        except TakeoverFailed as err:
+            self.notify(f"Séance not started: the TRV didn't accept the settings ({err}).")
+            await self._sync_control()
+            self.notify_listeners()
+            return
         self.planner = SeancePlanner(
             SeanceSettings(
                 back_by=self.back_by,
@@ -886,17 +996,27 @@ class Room:
         }
         self.save_state()  # persist before touching anything
         self._last_written = None
-        await self._call("climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"})
-        self._held_at = self._hold_setpoint()
-        await self._call(
-            "climate",
-            "set_temperature",
-            {"entity_id": self.trv, "temperature": self._held_at},
-        )
-        if self.steers_closing:
+        self._wanted = None
+        try:
             await self._call(
-                "number", "set_value", {"entity_id": self.valve_opening, "value": 100.0}
+                "climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"}
             )
+            self._held_at = self._hold_setpoint()
+            await self._call(
+                "climate",
+                "set_temperature",
+                {"entity_id": self.trv, "temperature": self._held_at},
+            )
+            if self.steers_closing:
+                await self._call(
+                    "number", "set_value", {"entity_id": self.valve_opening, "value": 100.0}
+                )
+        except HomeAssistantError as err:
+            # Half taken over is worse than not at all: put back what did change.
+            self._write_failed(err, "taking over the TRV")
+            await self.async_restore()
+            raise TakeoverFailed(str(err)) from err
+        self._write_ok()
 
     async def async_stop_seance(self, reason: str = "you stopped it") -> None:
         """Stop on request."""
@@ -960,6 +1080,7 @@ class Room:
         """
         snap = self.snapshot
         self._last_written = None
+        self._wanted = None
         if snap is None:
             self.restore_pending = False
             return True

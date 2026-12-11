@@ -104,6 +104,10 @@ That 7 °C is a frost backstop. If Home Assistant crashes or the power goes out 
 
 A TRV without a closing-degree entity is held the old way: setpoint 30 °C, so it always wants to heat, and Thermomancer steers the opening degree.
 
+The frost backstop only works if the TRV reads its real temperature. A *local temperature offset* (often left behind by Versatile Thermostat's auto-calibration) or the TRV's *external temperature sensor* switch can make it think it's freezing, and it then opens the valve fully by itself. Thermomancer raises a Repairs issue for either, with a Fix button (see [Repairs](#repairs)).
+
+A valve change that doesn't get through (a Zigbee timeout, a TRV that's asleep) is retried every minute; control carries on meanwhile. If the TRV doesn't accept the takeover itself, whatever did change is put back and the takeover is tried again a minute later.
+
 ### Learn only
 
 To leave a room's TRV to its own thermostat, switch on *Learn only* in the room's settings (Settings → Devices & services → Thermomancer → the room → Reconfigure). Thermomancer then puts the TRV back as it was and keeps recording and learning, but moves nothing; the thermostat shows why (`blocked_reason: learn_only`). Heat, Off and the target you set are remembered for when you switch Learn only off again. Séances you start still run.
@@ -122,13 +126,28 @@ Thermomancer raises an issue under **Settings → System → Repairs**, which cl
 
 - a room's model has drifted: the last day's 3-hour predictions are off by more than twice what the model managed when it was validated (at least 0.4 °C). You also get a notification. Thermomancer doesn't change anything by itself: the issue's **Fix** button lets you switch the room back to the PI controller (while the predictive planner is in charge; the planner returns after a new week of good predictions, and the model keeps learning meanwhile) or reset the model. A séance helps it relearn faster;
 - a room temperature sensor hasn't reported for an hour;
-- a TRV or its valve entity has been unavailable for 30 minutes.
+- a TRV or its valve entity has been unavailable for 30 minutes;
+- valve changes haven't got through to the TRV for 5 minutes;
+- a TRV held at the frost backstop has a temperature offset, or uses its external temperature sensor. The **Fix** button sets the offset to 0 or switches the external sensor off, after you confirm;
+- a TRV held at the frost backstop reads less than 2 °C above its 7 °C setpoint, so it may open the valve by itself.
+
+If the observation database can't be read at startup, Thermomancer moves it aside, starts a new one and tells you; heating carries on, but the rooms learn again from scratch.
+
+## Recordings
+
+Thermomancer records each room every minute in its own database (`thermomancer/observations.db` in your configuration folder), separate from Home Assistant's recorder. Every night, after learning, it tidies up:
+
+- minutes older than three months are merged into one row per 5 minutes. The model only reads the last 60 days, so this only makes old charts coarser;
+- 5-minute stretches with a séance minute in them are kept as minutes for a year;
+- recordings older than *Keep recordings for* (Settings → Devices & services → Thermomancer → Reconfigure; 1, 2 or 5 years, or forever; 2 years by default) are deleted.
+
+Once merged, a year of three rooms takes a few tens of megabytes. The panel's CSV/JSON export covers whatever is still there.
 
 ## Card and panel
 
 Both ship with the integration; there is nothing to add under dashboard resources.
 
-- **Thermomancer** in the sidebar shows every room: what it's doing now, 6 hours to 30 days of telemetry with séances, heating control and missing data shaded, the séance timeline, the learned model with every coefficient explained, predictions against what really happened, how confidence is built up, the controller's plan for the next 6 hours, data health, and CSV/JSON export of the raw one-minute rows.
+- **Thermomancer** in the sidebar shows every room: what it's doing now, 6 hours to 30 days of telemetry with séances, heating control and missing data shaded, the séance timeline, the learned model with every coefficient explained, predictions against what really happened, how confidence is built up, the controller's plan for the next 6 hours, data health, and CSV/JSON export of the raw rows (one per minute, one per 5 minutes once merged).
 - **Thermomancer card** in the dashboard card picker shows a room's last 24 hours with the forecast, and opens the panel when clicked:
 
 ```yaml
@@ -174,8 +193,8 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 | 5 | Heating: thermostat, schedule, predictive planner with PI fallback | ✅ (PI from day one, planner after a week of shadow mode) |
 | 6 | Drift alerts and Repairs issues | ✅ |
 | 7 | Lovelace card, sidebar panel and a "stats for nerds" page | ✅ |
-| 8 | All rooms (the bathroom next) | ⏳ |
-| 9 | Hardening, v1.0, retire Versatile Thermostat | ⏳ |
+| 8 | All rooms | ✅ |
+| 9 | Hardening, v1.0, retire Versatile Thermostat | ⏳ (pruning, write retries, TRV setting checks and diagnostics done) |
 
 ### Later
 
@@ -184,7 +203,6 @@ Not planned yet, but wanted eventually:
 - **Sun.** Model warmth from the sun (its position, and cloud cover from a weather integration), so a sunny afternoon isn't mistaken for a prediction error.
 - **Air conditioning.** Treat an air conditioner that heats as a heat source, and don't fight it.
 - **Rooms affecting each other.** Heat flowing between rooms, for example through an open door.
-- **Database pruning.** Keep only the recordings that are still useful (for example a year) instead of everything.
 
 In a room set to *Learn only*, no valve is touched outside a séance you started.
 
