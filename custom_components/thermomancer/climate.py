@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import voluptuous as vol
@@ -12,11 +13,12 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import ThermomancerConfigEntry
@@ -105,8 +107,32 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         return HVACAction.HEATING if room.last_written else HVACAction.IDLE
 
     def _room_temperature(self) -> float | None:
+        # Show the sensor as it is now, so the card has a room temperature right after a
+        # restart or reload instead of waiting for the room's first one-minute tick.
+        state = self.hass.states.get(self.room.temperature_sensor) if self.hass else None
+        if state is not None:
+            try:
+                value = float(state.state)
+            except ValueError:
+                value = None
+            if value is not None and math.isfinite(value):
+                return value
         r = self.room.readings
         return r.t_room if r is not None else None
+
+    async def async_added_to_hass(self) -> None:
+        """Also follow the room sensor, so the room temperature updates at once."""
+        await super().async_added_to_hass()
+
+        @callback
+        def _sensor_changed(_event: Event[EventStateChangedData]) -> None:
+            self.async_write_ha_state()
+
+        self.async_on_remove(
+            async_track_state_change_event(
+                self.hass, [self.room.temperature_sensor], _sensor_changed
+            )
+        )
 
     if _NATIVE:
 

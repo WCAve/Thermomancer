@@ -6,6 +6,12 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-11
+
+### Fixed
+
+- The room temperature on the thermostat shows straight after a restart or reload, instead of after the first one-minute update, and follows the room sensor as it changes.
+
 ## [0.7.1] - 2026-12-11
 
 ### Fixed
