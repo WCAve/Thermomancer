@@ -3,11 +3,114 @@
     "step": {
       "user": {
         "title": "Thermomancer",
-        "description": "Stel Thermomancer in, de zelflerende thermostaat. Na de installatie voeg je kamers toe."
+        "description": "Stel Thermomancer in, de zelflerende thermostaat. Na de installatie voeg je kamers toe.",
+        "data": {
+          "outdoor_sensor": "Buitentemperatuursensor"
+        }
+      },
+      "reconfigure": {
+        "title": "Thermomancer-instellingen",
+        "data": {
+          "outdoor_sensor": "Buitentemperatuursensor"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "Thermomancer is al ingesteld."
+      "single_instance_allowed": "Thermomancer is al ingesteld.",
+      "reconfigure_successful": "Instellingen opgeslagen."
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "entry_type": "Kamer",
+      "initiate_flow": {
+        "user": "Kamer toevoegen"
+      },
+      "step": {
+        "user": {
+          "title": "Kamer",
+          "description": "Thermomancer legt deze kamer elke minuut vast. Tijdens een seance neemt hij de klep over.",
+          "data": {
+            "name": "Naam",
+            "temperature_sensor": "Temperatuursensor van de kamer",
+            "trv": "Radiatorthermostaat (TRV)",
+            "valve_opening": "Klepopening (opening degree)",
+            "valve_closing": "Klepsluiting (closing degree)",
+            "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
+            "window_sensors": "Raam- en deursensoren",
+            "pause_thermostat": "Thermostaat die tijdens een seance pauzeert",
+            "comfort_min": "Nooit kouder dan",
+            "comfort_max": "Nooit warmer dan",
+            "return_temperature": "Temperatuur als je terug bent",
+            "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen"
+          },
+          "data_description": {
+            "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
+            "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
+            "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
+            "pause_thermostat": "Je huidige thermostaat (bijvoorbeeld Versatile Thermostat). Die gaat uit tijdens een seance en daarna weer aan.",
+            "recovery_lead_minutes": "Totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt."
+          }
+        },
+        "reconfigure": {
+          "title": "Kamer wijzigen",
+          "description": "Thermomancer legt deze kamer elke minuut vast. Tijdens een seance neemt hij de klep over.",
+          "data": {
+            "name": "Naam",
+            "temperature_sensor": "Temperatuursensor van de kamer",
+            "trv": "Radiatorthermostaat (TRV)",
+            "valve_opening": "Klepopening (opening degree)",
+            "valve_closing": "Klepsluiting (closing degree)",
+            "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
+            "window_sensors": "Raam- en deursensoren",
+            "pause_thermostat": "Thermostaat die tijdens een seance pauzeert",
+            "comfort_min": "Nooit kouder dan",
+            "comfort_max": "Nooit warmer dan",
+            "return_temperature": "Temperatuur als je terug bent",
+            "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen"
+          },
+          "data_description": {
+            "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
+            "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
+            "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
+            "pause_thermostat": "Je huidige thermostaat (bijvoorbeeld Versatile Thermostat). Die gaat uit tijdens een seance en daarna weer aan.",
+            "recovery_lead_minutes": "Totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt."
+          }
+        }
+      },
+      "error": {
+        "comfort_band": "'Nooit kouder dan' moet lager zijn dan 'Nooit warmer dan'.",
+        "return_outside_band": "De terugkomsttemperatuur moet tussen de twee grenzen liggen."
+      },
+      "abort": {
+        "reconfigure_successful": "Instellingen opgeslagen."
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "seance": {
+        "name": "Seance"
+      }
+    },
+    "datetime": {
+      "back_by": {
+        "name": "Seance terug om"
+      }
+    },
+    "sensor": {
+      "seance_phase": {
+        "name": "Seancefase",
+        "state": {
+          "off": "Uit",
+          "experimenting": "Experimenteert",
+          "recovering": "Warmt op",
+          "finished": "Klaar"
+        }
+      },
+      "seance_minutes": {
+        "name": "Seancegegevens"
+      }
     }
   }
 }

@@ -3,11 +3,114 @@
     "step": {
       "user": {
         "title": "Thermomancer",
-        "description": "Set up Thermomancer, the self-learning thermostat. You will add rooms after setup."
+        "description": "Set up Thermomancer, the self-learning thermostat. Add rooms after setup.",
+        "data": {
+          "outdoor_sensor": "Outdoor temperature sensor"
+        }
+      },
+      "reconfigure": {
+        "title": "Thermomancer settings",
+        "data": {
+          "outdoor_sensor": "Outdoor temperature sensor"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "Thermomancer is already set up."
+      "single_instance_allowed": "Thermomancer is already set up.",
+      "reconfigure_successful": "Settings saved."
+    }
+  },
+  "config_subentries": {
+    "room": {
+      "entry_type": "Room",
+      "initiate_flow": {
+        "user": "Add room"
+      },
+      "step": {
+        "user": {
+          "title": "Room",
+          "description": "Thermomancer records this room every minute. During a séance it takes over the valve.",
+          "data": {
+            "name": "Name",
+            "temperature_sensor": "Room temperature sensor",
+            "trv": "Radiator thermostat (TRV)",
+            "valve_opening": "Valve opening degree",
+            "valve_closing": "Valve closing degree",
+            "heat_sources": "Other heat sources (power sensors)",
+            "window_sensors": "Window and door sensors",
+            "pause_thermostat": "Thermostat to pause during a séance",
+            "comfort_min": "Never colder than",
+            "comfort_max": "Never warmer than",
+            "return_temperature": "Temperature when you're back",
+            "recovery_lead_minutes": "Start reheating this long before you're back"
+          },
+          "data_description": {
+            "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
+            "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
+            "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
+            "pause_thermostat": "Your current thermostat (for example Versatile Thermostat). It is switched off during a séance and back on afterwards.",
+            "recovery_lead_minutes": "Until Thermomancer has learned how fast the room warms up."
+          }
+        },
+        "reconfigure": {
+          "title": "Change room",
+          "description": "Thermomancer records this room every minute. During a séance it takes over the valve.",
+          "data": {
+            "name": "Name",
+            "temperature_sensor": "Room temperature sensor",
+            "trv": "Radiator thermostat (TRV)",
+            "valve_opening": "Valve opening degree",
+            "valve_closing": "Valve closing degree",
+            "heat_sources": "Other heat sources (power sensors)",
+            "window_sensors": "Window and door sensors",
+            "pause_thermostat": "Thermostat to pause during a séance",
+            "comfort_min": "Never colder than",
+            "comfort_max": "Never warmer than",
+            "return_temperature": "Temperature when you're back",
+            "recovery_lead_minutes": "Start reheating this long before you're back"
+          },
+          "data_description": {
+            "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
+            "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
+            "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
+            "pause_thermostat": "Your current thermostat (for example Versatile Thermostat). It is switched off during a séance and back on afterwards.",
+            "recovery_lead_minutes": "Until Thermomancer has learned how fast the room warms up."
+          }
+        }
+      },
+      "error": {
+        "comfort_band": "'Never colder than' must be lower than 'Never warmer than'.",
+        "return_outside_band": "The return temperature must lie between the two limits."
+      },
+      "abort": {
+        "reconfigure_successful": "Settings saved."
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "seance": {
+        "name": "Séance"
+      }
+    },
+    "datetime": {
+      "back_by": {
+        "name": "Séance back by"
+      }
+    },
+    "sensor": {
+      "seance_phase": {
+        "name": "Séance phase",
+        "state": {
+          "off": "Off",
+          "experimenting": "Experimenting",
+          "recovering": "Reheating",
+          "finished": "Finished"
+        }
+      },
+      "seance_minutes": {
+        "name": "Séance data"
+      }
     }
   }
 }
