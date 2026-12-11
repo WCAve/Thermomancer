@@ -574,8 +574,8 @@ class Room:
         Off remembers the target, and Heat brings it back. Either one also restarts
         control that stopped itself after an outside change.
         """
-        if on and not self.control_enabled:
-            raise ValueError("control_not_enabled")
+        # Without comfort control the mode is only remembered: the room heats once
+        # the option is switched on.
         async with self._busy:
             if not on and self.hvac_on:
                 self.resume_target = self.current_target

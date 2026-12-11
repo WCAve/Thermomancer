@@ -52,13 +52,15 @@ async def test_thermostat_without_control(hass: HomeAssistant) -> None:
     assert home.calls == []
 
 
-async def test_heat_refused_when_not_enabled(hass: HomeAssistant) -> None:
+async def test_modes_without_control_touch_nothing(hass: HomeAssistant) -> None:
     _, _, home = await setup(hass)
     await hass.services.async_call(
         "climate", "set_hvac_mode", {"entity_id": CLIMATE, "hvac_mode": "off"}, blocking=True
     )
-    with pytest.raises(ServiceValidationError):
-        await _heat(hass)
+    await _heat(hass)
+    state = hass.states.get(CLIMATE)
+    assert state.state == "heat"
+    assert state.attributes["blocked_reason"] == "control_not_enabled"
     assert home.calls == []
 
 

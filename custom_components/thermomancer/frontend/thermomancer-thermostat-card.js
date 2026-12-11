@@ -148,7 +148,7 @@ class ThermomancerThermostatCard extends HTMLElement {
   _call(service, data) {
     return this._hass
       .callService("climate", service, { entity_id: this._config.entity, ...data })
-      .catch((err) => this._toast(err.message || String(err)));
+      .catch(() => {}); // Home Assistant shows the error itself
   }
 
   _setTarget(value) {
@@ -159,9 +159,7 @@ class ThermomancerThermostatCard extends HTMLElement {
     this._debounce = setTimeout(() => this._call("set_temperature", { temperature: value }), 600);
   }
 
-  _toast(message) {
-    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
-  }
+
 
   // ------------------------------------------------------------------- drag
 
@@ -338,8 +336,7 @@ class ThermomancerThermostatCard extends HTMLElement {
 
     $(".name").textContent = cfg.name || a.friendly_name || cfg.entity;
     $(".ctl").textContent = a.control_active ? (a.controller === "planner" ? "Predictive" : "PI") : "";
-    // Draw the fill from the start, with a minimum sliver so the lowest target is still visible.
-    const end = START + Math.max(1.5, this._fraction(target) * SWEEP);
+    const end = START + this._fraction(target) * SWEEP;
     $(".fill").setAttribute("d", arc(START, end));
     const now = Number(a.current_temperature);
     const dot = $(".now");
