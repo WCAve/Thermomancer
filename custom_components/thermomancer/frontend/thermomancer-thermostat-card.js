@@ -46,11 +46,11 @@ function fmtTemp(v) {
   return v == null || Number.isNaN(Number(v)) ? "–" : Number(v).toFixed(1);
 }
 
-function clock(iso) {
+function clock(iso, sameDayAs = new Date()) {
   if (!iso) return "";
   const d = new Date(iso);
   const opts = { hour: "2-digit", minute: "2-digit" };
-  if (d.toDateString() !== new Date().toDateString()) opts.weekday = "short";
+  if (d.toDateString() !== new Date(sameDayAs).toDateString()) opts.weekday = "short";
   return d.toLocaleString([], opts);
 }
 
@@ -246,9 +246,12 @@ class ThermomancerThermostatCard extends HTMLElement {
         .target { font-size: 56px; line-height: 1.05; font-weight: 400; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
         .target sup { font-size: 22px; margin-left: 2px; vertical-align: super; }
         .room { font-size: 14px; color: var(--secondary-text-color); }
-        .badge { margin-top: 6px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; color: #fff; background: ${SEANCE_COLOR}; display: none; }
+        .badge { margin-top: 10px; max-width: 100%; box-sizing: border-box; text-align: center; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; color: #fff; background: ${SEANCE_COLOR}; display: none; }
         .seance .badge, .planned .badge { display: inline-block; }
-        .steppers { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 72px; }
+        /* The ring's ends sit at 135° and 45° (y ≈ 157 of 180 in the view). The steppers go between
+           them, side by side under the numbers, small enough to clear the end caps at any width. */
+        .steppers { position: absolute; left: 0; right: 0; top: 80%; display: flex; justify-content: center; gap: clamp(8px, 5%, 16px); }
+        .steppers button { width: clamp(34px, 13%, 44px); height: clamp(34px, 13%, 44px); font-size: 20px; }
         button { font: inherit; color: var(--primary-text-color); background: none; border: 1px solid var(--divider-color); border-radius: 50%; width: 44px; height: 44px; font-size: 22px; line-height: 1; cursor: pointer; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; }
         button:disabled { opacity: 0.35; cursor: not-allowed; }
         .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
@@ -272,13 +275,13 @@ class ThermomancerThermostatCard extends HTMLElement {
             <div class="action"></div>
             <div class="target"></div>
             <div class="room"></div>
-            <div class="badge"></div>
           </div>
           <div class="steppers">
             <button class="minus" aria-label="Lower">−</button>
             <button class="plus" aria-label="Raise">+</button>
           </div>
         </div>
+        <div class="badge"></div>
         <div class="row modes">
           <button class="mode" data-mode="off">Off</button>
           <button class="mode" data-mode="heat">Heat</button>
@@ -361,7 +364,7 @@ class ThermomancerThermostatCard extends HTMLElement {
     $(".badge").textContent = seance
       ? `Séance ${phase} · until ${clock(a.seance_until)}`
       : planned
-        ? `Séance planned · ${clock(a.seance_planned_start)}–${clock(a.seance_until)}`
+        ? `Séance planned · ${clock(a.seance_planned_start)}–${clock(a.seance_until, a.seance_planned_start)}`
         : "";
 
     const locked = this._locked();

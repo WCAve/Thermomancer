@@ -6,6 +6,12 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-11
+
+### Fixed
+
+- Thermostat card: the séance badge no longer overlaps the ring; it now sits below the dial. The − and + buttons fit between the ring's ends at any card width. A planned séance that starts and ends on the same day shows the weekday once.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added
