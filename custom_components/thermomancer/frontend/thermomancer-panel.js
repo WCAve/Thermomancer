@@ -270,7 +270,21 @@ class ThermomancerPanel extends HTMLElement {
     ]);
     return `<section><h2>Séance timeline</h2>
       <p>${duration(minutes)} of séance data in this range; the model learns from ${fmt(room.model?.seance_hours, 1)} h of séances and ${fmt(room.model?.control_hours, 1)} h of heating control.</p>
-      ${rows.length ? table(rows) : `<p class="empty">No séance or control in this range.</p>`}</section>`;
+      ${rows.length ? table(rows) : `<p class="empty">No séance or control in this range.</p>`}
+      ${this._coverage(room)}</section>`;
+  }
+
+  _coverage(room) {
+    const regimes = room.model?.coverage_regimes;
+    if (!regimes) return "";
+    const rows = regimes.map((r) => [
+      esc(r.label.charAt(0).toUpperCase() + r.label.slice(1)),
+      `${fmt(r.hours, 1)} of ${fmt(r.needed, 0)} h ${r.hours >= r.needed ? "✓" : ""}`,
+    ]);
+    const tip = room.seance_suggestion
+      ? `<p><strong>Suggested:</strong> ${esc(room.seance_suggestion)}</p>`
+      : `<p class="empty">The model has seen enough of each; séances are optional.</p>`;
+    return `<h3>Data coverage</h3>${table(rows)}${tip}`;
   }
 
   _model(room) {

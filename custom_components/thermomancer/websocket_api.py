@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DB_FILENAME, DOMAIN, STORAGE_DIR
 from .controller import targets
+from .coverage import REGIMES
 from .history import aggregate, bucket_seconds, gaps, segments, to_csv
 from .model import confidence_parts
 from .room import Room
@@ -131,7 +132,17 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "confidence_parts": confidence_parts(fit),
             "learned_reheat_minutes": int(lead.total_seconds() // 60) if lead else None,
             "warmup_minutes": room.warmup_minutes,
+            "coverage_regimes": [
+                {
+                    "key": r.key,
+                    "label": r.label,
+                    "hours": fit.coverage.get(r.key, 0.0),
+                    "needed": r.needed_hours,
+                }
+                for r in REGIMES
+            ],
         },
+        "seance_suggestion": room.seance_suggestion,
         "shadow": {
             "week": vars(week) | {"passed": week.passed},
             "day": vars(day),

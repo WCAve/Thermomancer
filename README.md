@@ -36,7 +36,9 @@ Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. Th
 
 ## Séance mode
 
-Thermostats keep rooms at a steady temperature, so the history they leave behind says almost nothing about how a room heats up or cools down. A séance generates that information on purpose.
+Thermostats keep rooms at a steady temperature, so the history they leave behind says little about how a room heats up or cools down. Thermomancer learns from its own heating anyway, but a séance generates the missing information on purpose.
+
+**When to run one.** Thermomancer keeps track of which conditions it has seen enough of, counting only stretches of at least half an hour with a known valve: the radiator at (nearly) full power (4 hours needed), the valve shut (6 hours) and the valve partly open (4 hours). When one falls short, the panel's séance section says which and why, and once a room has recorded for a day you get a notification suggesting a séance, at most once a week. You always start it yourself.
 
 1. Set **Séance back by** on the room's device to when you'll be home again.
 2. Switch **Séance** on and leave.
