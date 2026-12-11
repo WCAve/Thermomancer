@@ -33,6 +33,7 @@ from .const import (
     SUBENTRY_ROOM,
     TICK_INTERVAL,
 )
+from .controller import Schedule, ScheduleEntry
 from .model import ModelFit, fit_room
 from .room import Room
 from .shadow import ShadowScorer
@@ -40,7 +41,13 @@ from .store import ObservationStore, Sample
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.BUTTON, Platform.DATETIME, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [
+    Platform.BUTTON,
+    Platform.CLIMATE,
+    Platform.DATETIME,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 STATE_VERSION = 1
 
 
@@ -88,18 +95,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         if back_by := room_saved.get("back_by"):
             room.back_by = dt_util.parse_datetime(back_by)
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
+        room.hvac_on = bool(room_saved.get("hvac_on", False))
+        if (entries := room_saved.get("schedule")) is not None:
+            try:
+                room.schedule = Schedule([ScheduleEntry.from_dict(e) for e in entries])
+            except (KeyError, ValueError):
+                _LOGGER.warning("%s: stored schedule unreadable, using the default", room.name)
+        if until := room_saved.get("override_until"):
+            room.override_until = dt_util.parse_datetime(until)
+            room.override_target = room_saved.get("override_target")
         data.rooms[subentry.subentry_id] = room
 
     # A snapshot left behind means Home Assistant stopped mid-séance. Hand the
     # room back rather than resume experiments nobody is watching.
     for room in data.rooms.values():
         if room.snapshot is not None:
-            _LOGGER.warning("%s: séance was interrupted, restoring the TRV", room.name)
+            owner = room.owner
+            _LOGGER.warning("%s: %s was interrupted, restoring the TRV", room.name, owner)
             await room.async_restore()
-            room.notify(
-                "Séance stopped: Home Assistant restarted while it was running. "
-                "The room is handed back; start a new séance when you like."
-            )
+            if owner == "seance":
+                room.notify(
+                    "Séance stopped: Home Assistant restarted while it was running. "
+                    "The room is handed back; start a new séance when you like."
+                )
+    # Comfort control that was on picks up again with a fresh snapshot.
+    for room in data.rooms.values():
+        await room.async_resume_after_start()
 
     async def _tick(now: datetime) -> None:
         for room in list(data.rooms.values()):
@@ -179,6 +200,10 @@ def _state(data: ThermomancerData) -> dict:
             "snapshot": room.snapshot,
             "back_by": room.back_by.isoformat() if room.back_by else None,
             "shadow": room.shadow.as_dict(),
+            "hvac_on": room.hvac_on,
+            "schedule": [e.as_dict() for e in room.schedule.entries],
+            "override_target": room.override_target,
+            "override_until": room.override_until.isoformat() if room.override_until else None,
         }
         for room_id, room in data.rooms.items()
     }
@@ -218,6 +243,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
     for room in data.rooms.values():
         if room.seance_active:
             await room.async_stop_seance("Thermomancer was reloaded or stopped")
+        elif room.control_active:
+            # Give the valve back but remember hvac_on, so control resumes after a reload.
+            await room.async_restore()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if data.state_store is not None:
         await data.state_store.async_save(_state(data))

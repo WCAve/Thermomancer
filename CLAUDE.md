@@ -9,12 +9,15 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   notifications. Never require the user to create automations or helpers.
 - Safety beats cleverness. Any code path that writes to a valve needs hard limits, frost
   protection and a fallback when inputs are stale or unavailable.
-- Valves are only written during a séance the user started, within the comfort band, with
-  a snapshot persisted first and restored on stop, unload, restart, stale sensors or any
-  outside change to the valve. Thermomancer never controls other thermostat integrations
-  (such as Versatile Thermostat); the user disables those by hand. Normal (comfort) control stays off until the model has been
-  validated in shadow mode, and then sits behind an explicit per-room option.
-- Heavy numeric work (scipy fits) runs in the executor, never on the event loop.
+- Valves are only written by a séance the user started (within the comfort band) or by
+  comfort control the user switched on. Either way a snapshot is persisted first and
+  restored on stop, unload, restart, stale sensors (séance) or any outside change to the
+  valve. Thermomancer never controls other thermostat integrations (such as Versatile
+  Thermostat); the user disables those by hand. Comfort control stays off until the
+  model has passed a week of shadow mode, and then sits behind an explicit per-room
+  option (`control_enabled`) plus the room thermostat set to Heat. A séance takes
+  precedence over comfort control.
+- Heavy numeric work (model fits, planning) runs in the executor, never on the event loop.
 - Keep `strings.json`, `translations/en.json` and `translations/nl.json` in sync.
 
 ## Layout
@@ -25,6 +28,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `store.py`: SQLite observation store (`/config/thermomancer/observations.db`)
   - `model.py`: room model fit, validation and prediction, numpy only (no HA imports), unit-tested
   - `shadow.py`: shadow scoring and live forecasts, pure Python, unit-tested
+  - `controller.py`: schedule, predictive planner, PI fallback and safety rules, pure Python, unit-tested
+  - `climate.py`: the room thermostat entity and the `set_schedule` service
 - `tests/`: pytest with `pytest-homeassistant-custom-component`
 - `.github/workflows/`: Hassfest, HACS validation, Ruff, pytest
 

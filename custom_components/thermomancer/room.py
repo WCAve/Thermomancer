@@ -19,6 +19,9 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
+    CONF_COMFORT_TEMPERATURE,
+    CONF_CONTROL_ENABLED,
+    CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
     CONF_RECOVERY_LEAD,
     CONF_RETURN_TEMPERATURE,
@@ -27,8 +30,11 @@ from .const import (
     CONF_VALVE_CLOSING,
     CONF_VALVE_OPENING,
     CONF_WINDOW_SENSORS,
+    CONTROL_EVERY_MINUTES,
     DEFAULT_COMFORT_MAX,
     DEFAULT_COMFORT_MIN,
+    DEFAULT_COMFORT_TEMPERATURE,
+    DEFAULT_ECO_TEMPERATURE,
     DEFAULT_RECOVERY_LEAD,
     DEFAULT_RETURN_TEMPERATURE,
     DOMAIN,
@@ -38,8 +44,22 @@ from .const import (
     LEARNED_LEAD_MARGIN,
     LEARNED_LEAD_MAX,
     LEARNED_LEAD_MIN,
+    PLANNER_MIN_CONFIDENCE,
     STALE_AFTER,
     TRV_SEANCE_SETPOINT,
+)
+from .controller import (
+    PRESET_AWAY,
+    PRESET_COMFORT,
+    PRESET_ECO,
+    PIController,
+    Plan,
+    PlanInput,
+    SafetyInput,
+    Schedule,
+    apply_safety,
+    plan,
+    targets,
 )
 from .model import H1, H3, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
@@ -111,6 +131,12 @@ class Room:
         self.recovery_lead = timedelta(
             minutes=int(cfg.get(CONF_RECOVERY_LEAD, DEFAULT_RECOVERY_LEAD))
         )
+        self.control_enabled = bool(cfg.get(CONF_CONTROL_ENABLED, False))
+        self.presets = {
+            PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
+            PRESET_ECO: float(cfg.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)),
+            PRESET_AWAY: self.comfort_min,
+        }
         self.outdoor_sensor = outdoor_sensor
         self._record = record
         self.save_state = save_state
@@ -125,6 +151,16 @@ class Room:
         self.shadow = ShadowScorer()
         self.forecast_1h: float | None = None
         self.forecast_3h: float | None = None
+        # Comfort control
+        self.hvac_on = False
+        self.schedule = Schedule()
+        self.override_target: float | None = None
+        self.override_until: datetime | None = None
+        self.control_plan: Plan | None = None
+        self.controller_kind: str | None = None
+        self.safety_rule: str | None = None
+        self._pi = PIController()
+        self._last_control: datetime | None = None
         # Called after a séance ends, so the integration can learn from it.
         self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
@@ -151,6 +187,71 @@ class Room:
     def seance_active(self) -> bool:
         """True while Thermomancer owns the valve."""
         return self.planner is not None
+
+    @property
+    def owner(self) -> str | None:
+        """Who holds the valve: "seance", "control" or nobody."""
+        if self.snapshot is None:
+            return None
+        return self.snapshot.get("owner", "seance")
+
+    @property
+    def last_written(self) -> float | None:
+        """The valve opening Thermomancer last wrote, if it holds the valve."""
+        return self._last_written
+
+    @property
+    def control_active(self) -> bool:
+        """True while comfort control drives the valve."""
+        return self.owner == "control"
+
+    def control_blocked(self) -> str | None:
+        """Why comfort control can't run now, or None."""
+        if not self.control_enabled:
+            return "control_not_enabled"
+        if not self.shadow_passed:
+            return "shadow_not_passed"
+        if self.planner is not None:
+            return "seance_running"
+        return None
+
+    # ----------------------------------------------------------------- schedule
+
+    def target_at(self, when: datetime) -> float:
+        """Target temperature at a moment: a manual override, else the schedule."""
+        if self.override_until is not None and when < self.override_until:
+            assert self.override_target is not None
+            return self.override_target
+        return self.presets[self.schedule.preset_at(when)]
+
+    @property
+    def current_target(self) -> float:
+        """Target temperature now."""
+        return self.target_at(dt_util.now())
+
+    @property
+    def current_preset(self) -> str | None:
+        """The schedule's preset now, or None during a manual override."""
+        now = dt_util.now()
+        if self.override_until is not None and now < self.override_until:
+            return None
+        return self.schedule.preset_at(now)
+
+    def set_override(self, target: float) -> None:
+        """Hold a temperature until the schedule's next change."""
+        now = dt_util.now()
+        target = min(self.comfort_max, max(self.comfort_min, target))
+        self.override_target = target
+        self.override_until = self.schedule.next_change(now) or now + timedelta(hours=24)
+        self.save_state()
+        self.notify_listeners()
+
+    def set_schedule(self, schedule: Schedule) -> None:
+        """Replace the weekly schedule and drop any override."""
+        self.schedule = schedule
+        self.override_target = self.override_until = None
+        self.save_state()
+        self.notify_listeners()
 
     @property
     def phase(self) -> str:
@@ -273,6 +374,10 @@ class Room:
                 if self.planner is not None:
                     mode = f"seance_{self.planner.phase}"
                     self.seance_minutes += 1
+            elif self.control_active:
+                await self._run_control(now, r)
+                if self.control_active:
+                    mode = f"control_{self.controller_kind or 'pi'}"
             self._shadow_minute(now, r)
             self._record(
                 Sample(
@@ -302,6 +407,117 @@ class Room:
             await self._end_seance("the séance is complete")
             return
         await self._write_valve(decision.valve, now)
+
+    # ------------------------------------------------------------------ control
+
+    async def _run_control(self, now: datetime, r: Readings) -> None:
+        """One minute of comfort control: safety every minute, a new plan every 5."""
+        if (conflict := self._conflict(now, r)) is not None:
+            await self.async_stop_control(conflict)
+            return
+        if (blocked := self.control_blocked()) is not None and blocked != "seance_running":
+            await self.async_stop_control(f"comfort control is no longer allowed ({blocked})")
+            return
+        safety = SafetyInput(
+            t_room=r.t_room,
+            room_stale=r.room_stale,
+            window_open=r.window_open,
+            frost=FROST_PROTECTION,
+            hard_max=HARD_MAX_TEMPERATURE,
+        )
+        due = self._last_control is None or now - self._last_control >= timedelta(
+            minutes=CONTROL_EVERY_MINUTES
+        )
+        wish = self._last_written if self._last_written is not None else 0.0
+        if due and r.t_room is not None and not r.room_stale:
+            wish = await self._control_wish(now, r)
+            self._last_control = now
+        valve, rule = apply_safety(wish, safety)
+        self.safety_rule = rule
+        await self._write_valve(valve, now)
+
+    async def _control_wish(self, now: datetime, r: Readings) -> float:
+        """Valve the planner (or the PI fallback) wants."""
+        assert r.t_room is not None
+        fit = self.model
+        p_kw = (r.heat_power or 0.0) / 1000
+        if (
+            fit is not None
+            and fit.usable
+            and fit.confidence >= PLANNER_MIN_CONFIDENCE
+            and r.t_radiator is not None
+        ):
+            inp = PlanInput(
+                t_room=r.t_room,
+                t_rad=r.t_radiator,
+                t_out=r.t_outdoor,
+                p_kw=p_kw,
+                targets=targets(now, self.target_at),
+                previous=self.control_plan.blocks if self.control_plan else (),
+            )
+            try:
+                result = await self.hass.async_add_executor_job(plan, fit, inp)
+            except Exception:
+                _LOGGER.exception("%s: planning failed, using the PI fallback", self.name)
+            else:
+                self.control_plan = result
+                self.controller_kind = "planner"
+                return float(result.valve)
+        minutes = (
+            (now - self._last_control).total_seconds() / 60
+            if self._last_control is not None
+            else CONTROL_EVERY_MINUTES
+        )
+        self.control_plan = None
+        self.controller_kind = "pi"
+        return self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
+
+    async def async_set_hvac(self, on: bool) -> None:
+        """Switch comfort control on or off. Raises ValueError when it isn't allowed."""
+        if on:
+            blocked = self.control_blocked()
+            if blocked is not None and blocked != "seance_running":
+                raise ValueError(blocked)
+        async with self._busy:
+            self.hvac_on = on
+            self.save_state()
+            await self._sync_control()
+        self.notify_listeners()
+
+    async def _sync_control(self) -> None:
+        """Take the valve for control, or give it back, to match hvac_on."""
+        want = self.hvac_on and self.control_blocked() is None
+        if want and self.owner is None:
+            await self._take_over("control")
+            self._pi = PIController()
+            self._last_control = None
+            self.control_plan = None
+            _LOGGER.info("%s: comfort control started", self.name)
+        elif not want and self.control_active:
+            await self.async_restore()
+            self.control_plan = None
+            self.controller_kind = None
+            self.safety_rule = None
+            _LOGGER.info("%s: comfort control handed back", self.name)
+
+    async def async_stop_control(self, reason: str) -> None:
+        """Stop comfort control because something went wrong; the user must switch it on again."""
+        self.hvac_on = False
+        await self._sync_control()
+        self.save_state()
+        self.notify(
+            f"Comfort control switched off: {reason}. The TRV is back to how it was before.",
+            topic="control",
+        )
+
+    async def async_resume_after_start(self) -> None:
+        """At startup, pick comfort control up again if it was on."""
+        async with self._busy:
+            if self.hvac_on and self.control_blocked() is None:
+                await self._sync_control()
+            elif self.hvac_on and self.control_blocked() not in (None, "seance_running"):
+                self.hvac_on = False
+                self.save_state()
 
     def _conflict(self, now: datetime, r: Readings) -> str | None:
         trv = self.hass.states.get(self.trv)
@@ -360,21 +576,11 @@ class Room:
             self.notify_listeners()
             return
         assert self.back_by is not None
-        get = self.hass.states.get
-        trv = get(self.trv)
-        self.snapshot = {
-            "trv_hvac_mode": trv.state if trv else None,
-            "trv_temperature": trv.attributes.get("temperature") if trv else None,
-            "valve_opening": _float(get(self.valve_opening)),
-            "valve_closing": _float(get(self.valve_closing)) if self.valve_closing else None,
-        }
-        self.save_state()  # persist before touching anything
-        await self._call("climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"})
-        await self._call(
-            "climate",
-            "set_temperature",
-            {"entity_id": self.trv, "temperature": TRV_SEANCE_SETPOINT},
-        )
+        if self.control_active:
+            # The séance takes precedence; comfort control resumes when it ends.
+            await self.async_restore()
+            self.control_plan = None
+        await self._take_over("seance")
         self.planner = SeancePlanner(
             SeanceSettings(
                 back_by=self.back_by,
@@ -391,6 +597,26 @@ class Room:
         self.notify_listeners()
         await self.async_tick(now)
 
+    async def _take_over(self, owner: str) -> None:
+        """Snapshot the TRV (persisted first), then let it open fully on our valve."""
+        get = self.hass.states.get
+        trv = get(self.trv)
+        self.snapshot = {
+            "owner": owner,
+            "trv_hvac_mode": trv.state if trv else None,
+            "trv_temperature": trv.attributes.get("temperature") if trv else None,
+            "valve_opening": _float(get(self.valve_opening)),
+            "valve_closing": _float(get(self.valve_closing)) if self.valve_closing else None,
+        }
+        self.save_state()  # persist before touching anything
+        self._last_written = None
+        await self._call("climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"})
+        await self._call(
+            "climate",
+            "set_temperature",
+            {"entity_id": self.trv, "temperature": TRV_SEANCE_SETPOINT},
+        )
+
     async def async_stop_seance(self, reason: str = "you stopped it") -> None:
         """Stop on request."""
         async with self._busy:
@@ -405,6 +631,8 @@ class Room:
         self.notify(f"Séance {verb}: {reason}. The TRV is back to how it was before the séance.")
         if self.on_seance_end is not None:
             self.on_seance_end()
+        # Hand the room back to comfort control if it was on.
+        await self._sync_control()
 
     async def async_restore(self) -> None:
         """Put the TRV back as it was."""

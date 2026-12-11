@@ -41,13 +41,18 @@
             "comfort_min": "Never colder than",
             "comfort_max": "Never warmer than",
             "return_temperature": "Temperature when you're back",
-            "recovery_lead_minutes": "Start reheating this long before you're back"
+            "recovery_lead_minutes": "Start reheating this long before you're back",
+            "comfort_temperature": "Comfort temperature",
+            "eco_temperature": "Eco temperature",
+            "control_enabled": "Comfort control"
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
-            "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself."
+            "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
+            "control_enabled": "Let Thermomancer heat this room by itself. Only takes effect once the room's model has passed a week of shadow mode; then switch the room's thermostat to Heat.",
+            "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'."
           }
         },
         "reconfigure": {
@@ -64,19 +69,25 @@
             "comfort_min": "Never colder than",
             "comfort_max": "Never warmer than",
             "return_temperature": "Temperature when you're back",
-            "recovery_lead_minutes": "Start reheating this long before you're back"
+            "recovery_lead_minutes": "Start reheating this long before you're back",
+            "comfort_temperature": "Comfort temperature",
+            "eco_temperature": "Eco temperature",
+            "control_enabled": "Comfort control"
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
-            "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself."
+            "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
+            "control_enabled": "Let Thermomancer heat this room by itself. Only takes effect once the room's model has passed a week of shadow mode; then switch the room's thermostat to Heat.",
+            "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'."
           }
         }
       },
       "error": {
         "comfort_band": "'Never colder than' must be lower than 'Never warmer than'.",
-        "return_outside_band": "The return temperature must lie between the two limits."
+        "return_outside_band": "The return temperature must lie between the two limits.",
+        "preset_outside_band": "Comfort and eco temperatures must lie between the two limits."
       },
       "abort": {
         "reconfigure_successful": "Settings saved."
@@ -133,6 +144,34 @@
       "learn": {
         "name": "Learn now"
       }
+    },
+    "climate": {
+      "thermostat": {
+        "name": "Thermostat"
+      }
+    }
+  },
+  "services": {
+    "set_schedule": {
+      "name": "Set schedule",
+      "description": "Replace a room's weekly schedule. Each entry switches to a preset (comfort, eco or away) at a time, on the listed days (every day when left out).",
+      "fields": {
+        "schedule": {
+          "name": "Schedule",
+          "description": "A list of entries, each with a time (HH:MM), a preset and optionally the days it applies to (mon to sun)."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "control_not_enabled": {
+      "message": "Comfort control is off for this room. Turn on 'Comfort control' in the room's settings first."
+    },
+    "shadow_not_passed": {
+      "message": "Comfort control waits until the room's model has passed a week of shadow mode (see the Shadow error sensor)."
+    },
+    "invalid_schedule": {
+      "message": "That schedule can't be used: {error}."
     }
   }
 }

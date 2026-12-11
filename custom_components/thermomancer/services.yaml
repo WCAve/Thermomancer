@@ -1,0 +1,13 @@
+set_schedule:
+  target:
+    entity:
+      integration: thermomancer
+      domain: climate
+  fields:
+    schedule:
+      required: true
+      example: >-
+        [{"days": ["mon", "tue", "wed", "thu", "fri"], "time": "07:00", "preset": "comfort"},
+        {"time": "23:00", "preset": "eco"}]
+      selector:
+        object:
