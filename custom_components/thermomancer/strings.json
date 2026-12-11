@@ -29,7 +29,7 @@
       "step": {
         "user": {
           "title": "Room",
-          "description": "Thermomancer records this room every minute. During a séance it takes over the valve.",
+          "description": "Thermomancer records this room every minute and heats it from the room sensor, unless you choose Learn only.",
           "data": {
             "name": "Name",
             "temperature_sensor": "Room temperature sensor",
@@ -49,7 +49,7 @@
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
-            "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
+            "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
             "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
@@ -59,7 +59,7 @@
         },
         "reconfigure": {
           "title": "Change room",
-          "description": "Thermomancer records this room every minute. During a séance it takes over the valve.",
+          "description": "Thermomancer records this room every minute and heats it from the room sensor, unless you choose Learn only.",
           "data": {
             "name": "Name",
             "temperature_sensor": "Room temperature sensor",
@@ -79,7 +79,7 @@
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
-            "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
+            "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
             "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
