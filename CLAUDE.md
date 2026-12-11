@@ -10,7 +10,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
 - Safety beats cleverness. Any code path that writes to a valve needs hard limits, frost
   protection and a fallback when inputs are stale or unavailable.
 - Valves are only written by a séance the user started (within the comfort band) or by
-  heating control, which runs unless the room is set to Learn only. Either way a snapshot is persisted first and
+  heating control, which runs unless the room is set to Learn only. Both produce learning
+  data: the model trusts the valve position whenever Thermomancer holds it. Either way a snapshot is persisted first and
   restored on stop, unload, restart, stale sensors (séance) or any outside change to the
   valve. Thermomancer never controls other thermostat integrations (such as Versatile
   Thermostat); the user disables those by hand. Heating control is on by default; the per-room
@@ -39,6 +40,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `websocket_api.py`: `thermomancer/rooms`, `thermomancer/history`, `thermomancer/export` for the frontend
   - `frontend/`: card, panel and shared chart code (plain JS modules, no build step), registered by `frontend/__init__.py`
   - `health.py`: rules for Repairs issues (drift, stale sensor, unavailable TRV), pure Python, unit-tested
+  - `repairs.py`: the drift issue's fix flow (back to PI, or reset the model); never acts without the user
+  - `coverage.py`: hours of data per valve regime and the séance suggestion, pure Python, unit-tested
 - `tests/`: pytest with `pytest-homeassistant-custom-component`
 - `.github/workflows/`: Hassfest, HACS validation, Ruff, pytest
 

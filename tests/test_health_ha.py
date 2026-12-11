@@ -8,6 +8,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.thermomancer.const import DOMAIN
 from custom_components.thermomancer.model import ModelFit
+from custom_components.thermomancer.repairs import async_create_fix_flow
 
 from .test_room import setup, tick
 
@@ -56,3 +57,59 @@ async def test_unload_clears_issues(hass: HomeAssistant, freezer) -> None:
     await tick(hass, freezer)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert ir.async_get(hass).async_get_issue(DOMAIN, f"sensor_stale_{room_id}") is None
+
+
+async def _drifted(hass: HomeAssistant, freezer):
+    entry, room_id, _ = await setup(hass, learn_only=False)
+    room = entry.runtime_data.rooms[room_id]
+    room.model = ModelFit(coefficients={"a": 0.1}, status="fitted", rmse_3h=0.15)
+    base = dt_util.now().timestamp()
+    for i in range(60):
+        room.shadow.errors.append((base - 3600 + i * 60, 36, 21.6, 21.0, 21.5))
+    await tick(hass, freezer)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"model_drift_{room_id}")
+    assert issue is not None and issue.is_fixable
+    flow = await async_create_fix_flow(hass, issue.issue_id, issue.data)
+    flow.hass = hass
+    return room, room_id, flow
+
+
+async def test_drift_fix_switches_back_to_pi(hass: HomeAssistant, freezer) -> None:
+    room, room_id, flow = await _drifted(hass, freezer)
+    room.controller_kind = "planner"  # as if the planner were in charge
+    menu = await flow.async_step_init()
+    assert menu["type"] == "menu"
+    assert menu["menu_options"] == ["back_to_pi", "reset_model"]
+    assert menu["description_placeholders"]["error"] == "0.60"
+    model = room.model
+
+    done = await flow.async_step_back_to_pi()
+    await hass.async_block_till_done()
+    assert done["type"] == "create_entry"
+    # The model stays and keeps learning; the planner has to earn its week again.
+    assert room.model is model
+    assert not room.shadow.errors
+    assert not room.shadow_passed
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"model_drift_{room_id}") is None
+    await tick(hass, freezer, 6)
+    assert room.controller_kind == "pi"
+
+
+async def test_drift_fix_can_reset_the_model(hass: HomeAssistant, freezer) -> None:
+    room, room_id, flow = await _drifted(hass, freezer)
+    menu = await flow.async_step_init()
+    # Already on PI: only resetting makes sense.
+    assert menu["menu_options"] == ["reset_model"]
+    done = await flow.async_step_reset_model()
+    assert done["type"] == "create_entry"
+    assert room.model is None
+    assert room.learn_since > 0
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"model_drift_{room_id}") is None
+
+
+async def test_drift_does_not_change_control_by_itself(hass: HomeAssistant, freezer) -> None:
+    room, _, _ = await _drifted(hass, freezer)
+    room.controller_kind = "planner"
+    errors = len(room.shadow.errors)
+    await tick(hass, freezer)
+    assert len(room.shadow.errors) >= errors  # scores kept: nothing reset without the user

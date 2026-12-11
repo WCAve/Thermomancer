@@ -179,7 +179,21 @@
   "issues": {
     "model_drift": {
       "title": "{room}: het kamermodel klopt niet meer",
-      "description": "De afgelopen dag zaten de voorspellingen van Thermomancer voor {room} op 3 uur gemiddeld {error} °C naast, meer dan de toegestane {threshold} °C. Er is iets veranderd: meubels, een raam op een kier, het seizoen. Start een seance in {room} zodat het model opnieuw leert. Deze melding verdwijnt vanzelf zodra de voorspellingen weer goed zijn."
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{room}: het kamermodel klopt niet meer",
+            "description": "De afgelopen dag zaten de voorspellingen van Thermomancer voor {room} op 3 uur gemiddeld {error} °C naast, meer dan de toegestane {threshold} °C. Er is iets veranderd: meubels, een raam op een kier, het seizoen. {room} wordt nu verwarmd door {controller}. Het model blijft elke nacht leren, en een seance helpt het sneller opnieuw te leren. Kies wat er moet gebeuren, of negeer dit; de melding verdwijnt vanzelf zodra de voorspellingen weer goed zijn.",
+            "menu_options": {
+              "back_to_pi": "Terug naar de PI-regelaar (de voorspellende planner komt terug na een nieuwe week goede voorspellingen)",
+              "reset_model": "Het model wissen en alleen leren van gegevens vanaf nu"
+            }
+          }
+        },
+        "abort": {
+          "room_gone": "Deze kamer bestaat niet meer."
+        }
+      }
     },
     "sensor_stale": {
       "title": "{room}: kamertemperatuursensor meldt zich niet",

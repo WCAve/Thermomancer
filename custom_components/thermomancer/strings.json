@@ -179,7 +179,21 @@
   "issues": {
     "model_drift": {
       "title": "{room}: the room model has drifted",
-      "description": "Over the last day, Thermomancer's 3-hour predictions for {room} were off by {error} °C on average, more than the {threshold} °C it allows. Something changed: furniture, a window left ajar, the season. Run a séance in {room} so the model can relearn. This issue clears by itself once predictions are good again."
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{room}: the room model has drifted",
+            "description": "Over the last day, Thermomancer's 3-hour predictions for {room} were off by {error} °C on average, more than the {threshold} °C it allows. Something changed: furniture, a window left ajar, the season. {room} is heated by {controller} now. The model keeps learning every night, and a séance helps it relearn faster. Choose what to do, or ignore this; it clears by itself once predictions are good again.",
+            "menu_options": {
+              "back_to_pi": "Switch back to the PI controller (the predictive planner returns after a new week of good predictions)",
+              "reset_model": "Reset the model and learn only from data recorded from now on"
+            }
+          }
+        },
+        "abort": {
+          "room_gone": "This room no longer exists."
+        }
+      }
     },
     "sensor_stale": {
       "title": "{room}: room temperature sensor not reporting",
