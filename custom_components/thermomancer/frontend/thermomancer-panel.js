@@ -269,7 +269,7 @@ class ThermomancerPanel extends HTMLElement {
       `${ago(new Date(g.start * 1000).toISOString())} · ${duration(g.minutes)}`,
     ]);
     return `<section><h2>Séance timeline</h2>
-      <p>${duration(minutes)} of séance data in this range; ${fmt(room.model?.seance_hours, 1)} h in the model.</p>
+      <p>${duration(minutes)} of séance data in this range; the model learns from ${fmt(room.model?.seance_hours, 1)} h of séances and ${fmt(room.model?.control_hours, 1)} h of heating control.</p>
       ${rows.length ? table(rows) : `<p class="empty">No séance or control in this range.</p>`}</section>`;
   }
 
@@ -283,7 +283,7 @@ class ThermomancerPanel extends HTMLElement {
     return `<section><h2>Model sheet</h2>${table([
       ["Learning from", room.learn_since ? ago(new Date(room.learn_since * 1000).toISOString()) + " <small>(model reset)</small>" : "the last 60 days"],
       ["Status", `${esc(m.status)}${m.fitted_at ? `, fitted ${ago(new Date(m.fitted_at * 1000).toISOString())}` : ""}`],
-      ["Data", `${fmt(m.seance_hours, 1)} h séance, ${fmt(m.total_hours, 0)} h recorded`],
+      ["Data", `${fmt(m.learning_hours, 1)} h with a known valve (${fmt(m.seance_hours, 1)} h séance, ${fmt(m.control_hours, 1)} h heating control), ${fmt(m.total_hours, 0)} h recorded`],
       ["Heat loss", m.heat_loss_w_per_k != null ? `${fmt(m.heat_loss_w_per_k, 0)} W/°C` : "<small>needs a heat source with watts</small>"],
       ["Cooling time constant", fmt(m.outdoor_time_constant_h, 1, " h")],
       ["Radiator time constant", fmt(m.radiator_time_constant_h, 1, " h")],

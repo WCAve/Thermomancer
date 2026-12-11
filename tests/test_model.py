@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import math
 import random
+from unittest.mock import patch
 
+from custom_components.thermomancer import model
 from custom_components.thermomancer.model import (
     ModelFit,
     Row,
     confidence,
     fit_room,
+    recency_weights,
     resample,
 )
 
@@ -27,8 +30,18 @@ def simulate(
     window_minutes: tuple[int, int] | None = None,
     start: float = START,
     pc: bool = True,
+    control: bool = False,
+    true: dict[str, float] | None = None,
 ) -> list[Row]:
-    """Minute rows from a known 2-node house with valve steps, sun-free."""
+    """Minute rows from a known 2-node house, sun-free.
+
+    seance: the valve steps through levels, like the séance planner.
+    control: a P controller holds 21 °C by day and 18 °C at night, like heating control.
+    Neither: the TRV regulates by itself and the valve number means nothing.
+    """
+    true = true or TRUE
+    if control:
+        seance = False
     rng = random.Random(seed)
     t_room, t_rad = 20.0, 22.0
     valve = 0.0
@@ -42,20 +55,23 @@ def simulate(
             valve = 0.0
         elif seance and t_room < 17.5:
             valve = 100.0
-        if not seance:
+        if control:
+            target = 21.0 if 7 * 60 <= (m % 1440) < 23 * 60 else 18.0
+            valve = round(min(100.0, max(0.0, 50 + 40 * (target - t_room))))
+        elif not seance:
             valve = 100.0  # the TRV regulates internally; the number means nothing
         t_out = 5.0 + 3.0 * math.sin(2 * math.pi * m / 1440)
         p_kw = (0.15 if (m // 200) % 2 else 0.0) if pc else 0.0
-        u = valve / 100 if seance else (0.3 if t_room < 21 else 0.0)
+        u = valve / 100 if (seance or control) else (0.3 if t_room < 21 else 0.0)
         open_ = window_minutes is not None and window_minutes[0] <= m < window_minutes[1]
         loss = 3.0 if open_ else 0.0
         d_room = (
-            TRUE["a"] * (t_rad - t_room)
-            + (TRUE["b"] + loss) * (t_out - t_room)
-            + TRUE["c"] * p_kw
-            + TRUE["d"]
+            true["a"] * (t_rad - t_room)
+            + (true["b"] + loss) * (t_out - t_room)
+            + true["c"] * p_kw
+            + true["d"]
         )
-        d_rad = TRUE["e"] * u - TRUE["f"] * (t_rad - t_room) + TRUE["g"]
+        d_rad = true["e"] * u - true["f"] * (t_rad - t_room) + true["g"]
         t_room += d_room / 60
         t_rad += d_rad / 60
         rows.append(
@@ -67,7 +83,7 @@ def simulate(
                 valve=valve,
                 heat_power=round(p_kw * 1000),
                 window_open=open_,
-                mode="seance_experimenting" if seance else "observe",
+                mode="seance_experimenting" if seance else ("control_pi" if control else "observe"),
             )
         )
     return rows
@@ -77,7 +93,8 @@ def test_resample_averages_and_flags() -> None:
     rows = simulate(1, window_minutes=(10, 20))
     series = resample(rows)
     assert len(series) == 12
-    assert series.seance.all()
+    assert series.known.all()
+    assert series.in_seance.all()
     # Steps containing an open window are not used.
     assert not series.usable[2] and not series.usable[3]
     assert series.usable[0]
@@ -85,7 +102,7 @@ def test_resample_averages_and_flags() -> None:
 
 def test_observe_rows_have_unknown_valve() -> None:
     series = resample(simulate(1, seance=False))
-    assert not series.seance.any()
+    assert not series.known.any()
 
 
 def test_no_rows() -> None:
@@ -94,9 +111,9 @@ def test_no_rows() -> None:
     assert not fit.usable
 
 
-def test_observe_only_needs_seance_data() -> None:
+def test_observe_only_needs_known_valve_data() -> None:
     fit = fit_room(simulate(24, seance=False))
-    assert fit.status == "need_seance_data"
+    assert fit.status == "need_data"
     assert fit.confidence == 0
 
 
@@ -159,6 +176,11 @@ def test_confidence_scales() -> None:
     assert confidence(perfect) == 100
     thin = ModelFit(rmse_3h=0.1, persistence_3h=1.0, seance_hours=6)
     assert confidence(thin) == 25
+    # Everyday control counts too, an hour of it a third of a séance hour.
+    control = ModelFit(rmse_3h=0.1, persistence_3h=1.0, control_hours=72)
+    assert confidence(control) == 100
+    mixed = ModelFit(rmse_3h=0.1, persistence_3h=1.0, seance_hours=6, control_hours=18)
+    assert confidence(mixed) == 50
     worse = ModelFit(rmse_3h=0.5, persistence_3h=0.4, seance_hours=30)
     assert confidence(worse) == 0
 
@@ -167,3 +189,55 @@ def test_one_evening_is_enough_to_validate() -> None:
     fit = fit_room(simulate(9, seed=9))
     assert fit.rmse_3h is not None
     assert fit.forecasts > 0
+
+
+def test_learns_from_heating_control_without_any_seance() -> None:
+    rows = simulate(7 * 24, control=True)
+    series = resample(rows)
+    assert series.known.all()
+    assert not series.in_seance.any()
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.status == "fitted"
+    assert fit.seance_hours == 0
+    assert fit.control_hours > 150
+    assert fit.rmse_3h is not None and fit.persistence_3h is not None
+    assert fit.rmse_3h < fit.persistence_3h
+    assert fit.gate_passed
+    assert fit.confidence > 60
+    k = fit.coefficients
+    for name in ("e", "f"):
+        assert abs(k[name] - TRUE[name]) / TRUE[name] < 0.35, (name, k[name])
+
+
+def test_seance_and_control_minutes_add_up() -> None:
+    seance = simulate(6)
+    control = simulate(6, control=True, start=seance[-1].ts + 60)
+    fit = fit_room(seance + control, now=control[-1].ts)
+    assert fit.seance_hours > 5 and fit.control_hours > 5
+    assert fit.learning_hours == round(fit.seance_hours + fit.control_hours, 1)
+    # Neither alone reaches the 8 hours validation needs; together they do.
+    assert fit.rmse_3h is not None
+
+
+def test_a_step_mixing_trv_and_control_minutes_is_not_trusted() -> None:
+    rows = simulate(1, control=True)
+    rows[2] = Row(**{**rows[2].__dict__, "mode": "observe"})
+    series = resample(rows)
+    assert not series.known[0]
+    assert series.known[1:].all()
+
+
+def test_recent_data_outweighs_old_data() -> None:
+    """Heat sources warmed the room more two months ago: the model leans to now."""
+    day = 86400
+    then = TRUE | {"c": 2.5}
+    old = simulate(10 * 24, control=True, true=then, start=START)
+    new = simulate(4 * 24, control=True, start=START + 50 * day, seed=2)
+    now = new[-1].ts
+    weights = recency_weights(resample(old + new), now)
+    assert weights[-1] > 0.999
+    assert 0.1 < weights[0] < 0.25  # about 54 days old: 2.6 half-lives
+    weighted = fit_room(old + new, now=now).coefficients["c"]
+    with patch.object(model, "HALF_LIFE_DAYS", 1e9):
+        flat = fit_room(old + new, now=now).coefficients["c"]
+    assert abs(weighted - TRUE["c"]) < abs(flat - TRUE["c"])

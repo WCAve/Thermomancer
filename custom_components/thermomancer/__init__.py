@@ -264,13 +264,17 @@ def _summary(fit: ModelFit) -> str:
     """Plain-language result of learning after a séance."""
     if fit.status != "fitted":
         return (
-            "Learning: not enough séance data yet to fit a model. "
-            "Longer séances (a few hours with the room changing temperature) help most."
+            "Learning: not enough data yet to fit a model. It keeps learning while it "
+            "heats the room; longer séances (a few hours with the room changing "
+            "temperature) speed that up."
         )
-    lines = [f"Learned from {fit.seance_hours:g} hours of séance data."]
+    lines = [
+        f"Learned from {fit.learning_hours:g} hours with a known valve: "
+        f"{fit.seance_hours:g} in séances, {fit.control_hours:g} from heating control."
+    ]
     if fit.rmse_3h is None:
         lines.append(
-            "The model is fitted but not checked yet: that needs at least 8 hours of séance data."
+            "The model is fitted but not checked yet: that needs at least 8 of those hours."
         )
     else:
         lines.append(

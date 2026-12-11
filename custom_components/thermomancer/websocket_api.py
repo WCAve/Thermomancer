@@ -124,6 +124,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             **fit.as_dict(),
             "usable": fit.usable,
             "gate_passed": fit.gate_passed,
+            "learning_hours": fit.learning_hours,
             "heat_loss_w_per_k": _round(fit.heat_loss_w_per_k, 1),
             "outdoor_time_constant_h": _round(fit.outdoor_time_constant_h),
             "radiator_time_constant_h": _round(fit.radiator_time_constant_h),
