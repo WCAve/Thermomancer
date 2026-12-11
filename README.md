@@ -105,6 +105,18 @@ Thermomancer raises an issue under **Settings → System → Repairs**, which cl
 - a room temperature sensor hasn't reported for an hour;
 - a TRV or its valve entity has been unavailable for 30 minutes.
 
+## Card and panel
+
+Both ship with the integration; there is nothing to add under dashboard resources.
+
+- **Thermomancer** in the sidebar shows every room: what it's doing now, 6 hours to 30 days of telemetry with séances, comfort control and missing data shaded, the séance timeline, the learned model with every coefficient explained, predictions against what really happened, how confidence is built up, the controller's plan for the next 6 hours, data health, and CSV/JSON export of the raw one-minute rows.
+- **Thermomancer card** in the dashboard card picker shows a room's last 24 hours with the forecast, and opens the panel when clicked:
+
+```yaml
+type: custom:thermomancer-card
+room: <room id>   # optional, the first room otherwise
+```
+
 ## Installation
 
 > Not useful yet. These steps are here for testing during development.
@@ -132,7 +144,7 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 | 4 | Shadow mode: predict and score every 5 minutes, control nothing | ✅ |
 | 5 | Comfort control: thermostat, schedule, predictive planner with PI fallback | ✅ (unlocks per room after a week of shadow mode) |
 | 6 | Drift alerts and Repairs issues | ✅ |
-| 7 | Lovelace card, sidebar panel and a "stats for nerds" page | ⏳ |
+| 7 | Lovelace card, sidebar panel and a "stats for nerds" page | ✅ |
 | 8 | All rooms, room coupling, shared boiler limit | ⏳ |
 | 9 | Hardening, v1.0, retire Versatile Thermostat | ⏳ |
 

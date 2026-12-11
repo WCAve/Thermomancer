@@ -30,6 +30,9 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `shadow.py`: shadow scoring and live forecasts, pure Python, unit-tested
   - `controller.py`: schedule, predictive planner, PI fallback and safety rules, pure Python, unit-tested
   - `climate.py`: the room thermostat entity and the `set_schedule` service
+  - `history.py`: downsampling, segments and gaps for charts, CSV export, pure Python, unit-tested
+  - `websocket_api.py`: `thermomancer/rooms`, `thermomancer/history`, `thermomancer/export` for the frontend
+  - `frontend/`: card, panel and shared chart code (plain JS modules, no build step), registered by `frontend/__init__.py`
   - `health.py`: rules for Repairs issues (drift, stale sensor, unavailable TRV), pure Python, unit-tested
 - `tests/`: pytest with `pytest-homeassistant-custom-component`
 - `.github/workflows/`: Hassfest, HACS validation, Ruff, pytest

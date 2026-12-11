@@ -41,7 +41,7 @@ async def test_drift_issue_and_notification(hass: HomeAssistant, freezer) -> Non
     room.model = ModelFit(coefficients={"a": 0.1}, status="fitted", rmse_3h=0.15)
     base = dt_util.now().timestamp()
     for i in range(60):
-        room.shadow.errors.append((base - 3600 + i * 60, 36, 0.36, 0.5))  # 0.6 °C error
+        room.shadow.errors.append((base - 3600 + i * 60, 36, 21.6, 21.0, 21.5))  # 0.6 °C off
     await tick(hass, freezer)
     reg = ir.async_get(hass)
     issue = reg.async_get_issue(DOMAIN, f"model_drift_{room_id}")

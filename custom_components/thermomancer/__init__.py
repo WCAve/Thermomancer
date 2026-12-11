@@ -20,6 +20,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -34,10 +35,12 @@ from .const import (
     TICK_INTERVAL,
 )
 from .controller import Schedule, ScheduleEntry
+from .frontend import async_remove_frontend, async_setup_frontend
 from .model import ModelFit, fit_room
 from .room import Room
 from .shadow import ShadowScorer
 from .store import ObservationStore, Sample
+from .websocket_api import async_register as async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -190,6 +193,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    if not hass.data.get(f"{DOMAIN}_websocket"):
+        async_register_websocket(hass)
+        hass.data[f"{DOMAIN}_websocket"] = True
+    integration = await async_get_integration(hass, DOMAIN)
+    await async_setup_frontend(hass, str(integration.version))
     return True
 
 
@@ -246,6 +255,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
         elif room.control_active:
             # Give the valve back but remember hvac_on, so control resumes after a reload.
             await room.async_restore()
+    async_remove_frontend(hass)
     for room in data.rooms.values():
         room.clear_issues()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

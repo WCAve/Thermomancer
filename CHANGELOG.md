@@ -14,6 +14,8 @@ All notable changes to Thermomancer are documented here. The format follows
 - Comfort control: a predictive planner that looks 6 hours ahead and pre-heats for the schedule, with a PI fallback while the model isn't confident. Safety rules always win: frost protection, a hard maximum, an open window closes the valve, and a stale room sensor holds the valve at 30%. It only drives the valve when the room's *Comfort control* option is on, the model has passed a week of shadow mode, and the thermostat is set to Heat. Any outside change to the valve switches it off and puts the TRV back. A séance takes precedence and control resumes after it.
 - Room settings: comfort and eco temperatures, and the *Comfort control* option (off by default).
 - Repairs issues per room, which clear themselves: the model has drifted (the last day's 3-hour error is above twice its validated error, at least 0.4 °C; also sends a notification suggesting a séance), the room temperature sensor hasn't reported for an hour, and the TRV or its valve entity has been unavailable for 30 minutes.
+- A **Thermomancer** sidebar panel with "stats for nerds" per room: live telemetry with séance and control periods, the séance timeline, the model sheet, prediction vs reality, the confidence breakdown, the controller's plan and schedule, data health, and CSV/JSON export.
+- A **Thermomancer card** for dashboards, bundled with the integration (no resource to add).
 
 ## [0.2.0]
 

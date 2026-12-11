@@ -1,11 +1,18 @@
 {
   "domain": "thermomancer",
   "name": "Thermomancer",
+  "after_dependencies": [
+    "frontend",
+    "panel_custom"
+  ],
   "codeowners": [
     "@WCAve"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "http",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/WCAve/Thermomancer",
   "integration_type": "hub",
   "iot_class": "calculated",

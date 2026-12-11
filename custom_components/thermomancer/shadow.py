@@ -93,8 +93,8 @@ class ShadowScorer:
     def __init__(self) -> None:
         """Start empty."""
         self.buffer: deque[StepObs] = deque(maxlen=BUFFER_STEPS)
-        # (ts, horizon steps, squared model error, squared persistence error)
-        self.errors: deque[tuple[float, int, float, float]] = deque()
+        # (ts, horizon steps, predicted, actual, temperature at the start)
+        self.errors: deque[tuple[float, int, float, float, float]] = deque()
         self._acc: _Acc | None = None
 
     # ---------------------------------------------------------------- storage
@@ -108,8 +108,10 @@ class ShadowScorer:
         """Load what as_dict wrote."""
         scorer = cls()
         for e in (data or {}).get("errors", []):
-            ts, h, sqm, sqp = e
-            scorer.errors.append((float(ts), int(h), float(sqm), float(sqp)))
+            if len(e) != 5:
+                continue  # older format without the temperatures themselves
+            ts, h, pred, actual, start = e
+            scorer.errors.append((float(ts), int(h), float(pred), float(actual), float(start)))
         return scorer
 
     # ------------------------------------------------------------------ input
@@ -191,12 +193,16 @@ class ShadowScorer:
             if not math.isfinite(t_room):
                 return
         self.errors.append(
-            (now, horizon, (t_room - end.t_room) ** 2, (start.t_room - end.t_room) ** 2)
+            (now, horizon, round(t_room, 3), round(end.t_room, 3), round(start.t_room, 3))
         )
 
     def _trim(self, now: float) -> None:
         while self.errors and self.errors[0][0] < now - KEEP_SECONDS:
             self.errors.popleft()
+
+    def points(self, since: float) -> list[tuple[float, int, float, float, float]]:
+        """Scored replays from `since` on: (ts, horizon steps, predicted, actual, start)."""
+        return [e for e in self.errors if e[0] >= since]
 
     def reset(self) -> None:
         """Forget all scores, for example after the model was reset."""
@@ -206,16 +212,16 @@ class ShadowScorer:
         """Scores over the last 7 days, or only those from `since` on."""
         errors = [e for e in self.errors if since is None or e[0] >= since]
 
-        def rmse(horizon: int, col: int) -> float | None:
-            sq = [e[col] for e in errors if e[1] == horizon]
+        def rmse(horizon: int, baseline: bool) -> float | None:
+            sq = [((e[4] if baseline else e[2]) - e[3]) ** 2 for e in errors if e[1] == horizon]
             return round(math.sqrt(sum(sq) / len(sq)), 3) if sq else None
 
         days = (errors[-1][0] - errors[0][0]) / 86400 if len(errors) > 1 else 0.0
         return ShadowStats(
-            rmse_1h=rmse(H1, 2),
-            rmse_3h=rmse(H3, 2),
-            persistence_1h=rmse(H1, 3),
-            persistence_3h=rmse(H3, 3),
+            rmse_1h=rmse(H1, False),
+            rmse_3h=rmse(H3, False),
+            persistence_1h=rmse(H1, True),
+            persistence_3h=rmse(H3, True),
             scored_1h=sum(1 for e in errors if e[1] == H1),
             scored_3h=sum(1 for e in errors if e[1] == H3),
             days=round(days, 2),
