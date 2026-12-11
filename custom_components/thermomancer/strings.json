@@ -115,6 +115,9 @@
     "datetime": {
       "back_by": {
         "name": "Séance back by"
+      },
+      "seance_start": {
+        "name": "Séance start"
       }
     },
     "sensor": {
@@ -122,6 +125,7 @@
         "name": "Séance phase",
         "state": {
           "off": "Off",
+          "scheduled": "Planned",
           "experimenting": "Experimenting",
           "recovering": "Reheating",
           "finished": "Finished"
@@ -177,11 +181,32 @@
     "reset_model": {
       "name": "Reset model",
       "description": "Forget a room's learned model and shadow scores, and learn only from data recorded from now on. For when the room changed for good, such as a new radiator or insulation. The recordings are kept. Heating carries on with the PI controller until the new model has passed a week of shadow mode."
+    },
+    "plan_seance": {
+      "name": "Plan séance",
+      "description": "Run a séance while you're out: experiments start at the start time (now when left out), and the room is back at its return temperature by the end time. A start in the future arms the séance; it starts by itself, also after a restart.",
+      "fields": {
+        "start": {
+          "name": "Start",
+          "description": "When the experiments start. Leave out to start now."
+        },
+        "end": {
+          "name": "Back by",
+          "description": "When you're back: the room is warm again by then."
+        }
+      }
+    },
+    "cancel_seance": {
+      "name": "Cancel séance",
+      "description": "Cancel a planned séance, or stop the running one and hand the room back."
     }
   },
   "exceptions": {
     "invalid_schedule": {
       "message": "That schedule can't be used: {error}."
+    },
+    "seance_not_planned": {
+      "message": "That séance can't be planned: {error}."
     }
   },
   "issues": {

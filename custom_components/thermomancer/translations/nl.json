@@ -115,6 +115,9 @@
     "datetime": {
       "back_by": {
         "name": "Seance terug om"
+      },
+      "seance_start": {
+        "name": "Seance start"
       }
     },
     "sensor": {
@@ -122,6 +125,7 @@
         "name": "Seancefase",
         "state": {
           "off": "Uit",
+          "scheduled": "Gepland",
           "experimenting": "Experimenteert",
           "recovering": "Warmt op",
           "finished": "Klaar"
@@ -177,11 +181,32 @@
     "reset_model": {
       "name": "Model wissen",
       "description": "Vergeet het geleerde model en de schaduwscores van een kamer en leer alleen nog van gegevens vanaf nu. Voor als de kamer blijvend veranderd is, zoals een nieuwe radiator of isolatie. De opnames blijven bewaard. Het verwarmen gaat door met de PI-regelaar tot het nieuwe model een week schaduwmodus heeft doorstaan."
+    },
+    "plan_seance": {
+      "name": "Seance plannen",
+      "description": "Laat een seance lopen terwijl je weg bent: de experimenten beginnen op de starttijd (nu als je die weglaat), en de kamer is op de eindtijd weer op temperatuur. Met een start in de toekomst staat de seance klaar en begint hij vanzelf, ook na een herstart.",
+      "fields": {
+        "start": {
+          "name": "Start",
+          "description": "Wanneer de experimenten beginnen. Weglaten om nu te beginnen."
+        },
+        "end": {
+          "name": "Terug om",
+          "description": "Wanneer je terug bent: de kamer is dan weer warm."
+        }
+      }
+    },
+    "cancel_seance": {
+      "name": "Seance annuleren",
+      "description": "Annuleer een geplande seance, of stop de lopende en geef de kamer terug."
     }
   },
   "exceptions": {
     "invalid_schedule": {
       "message": "Dit schema kan niet gebruikt worden: {error}."
+    },
+    "seance_not_planned": {
+      "message": "Die seance kan niet gepland worden: {error}."
     }
   },
   "issues": {

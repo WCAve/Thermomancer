@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import ThermomancerConfigEntry
 from .entity import RoomEntity
 
-PHASES = ["off", "experimenting", "recovering", "finished"]
+PHASES = ["off", "scheduled", "experimenting", "recovering", "finished"]
 
 
 async def async_setup_entry(
@@ -71,8 +71,14 @@ class SeancePhaseSensor(RoomEntity, SensorEntity):
         if planner is not None:
             attrs["back_by"] = planner.settings.back_by.isoformat()
             attrs["recovery_starts"] = planner.recovery_start.isoformat()
+            attrs["still_missing_hours"] = planner.remaining
             if (step := planner.current_step) is not None:
                 attrs["step_until"] = step.until.isoformat()
+                attrs["step_target"] = step.target
+        elif self.room.seance_planned and self.room.seance_start is not None:
+            attrs["starts"] = self.room.seance_start.isoformat()
+            if self.room.back_by is not None:
+                attrs["back_by"] = self.room.back_by.isoformat()
         return attrs
 
 

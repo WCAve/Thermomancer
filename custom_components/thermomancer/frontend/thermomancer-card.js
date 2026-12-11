@@ -99,7 +99,9 @@ class ThermomancerCard extends HTMLElement {
       rightRange: [0, 100],
     });
     let status;
-    if (room.seance.phase !== "off") {
+    if (room.seance.planned) {
+      status = `Séance planned from ${new Date(room.seance.start).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
+    } else if (room.seance.phase !== "off") {
       status = `Séance: ${room.seance.phase}${room.seance.valve != null ? `, valve ${room.seance.valve}%` : ""}`;
     } else if (c.active) {
       status = `Heating by ${c.controller === "planner" ? "plan" : "PI"}, valve ${fmt(c.valve, 0, "%")}`;

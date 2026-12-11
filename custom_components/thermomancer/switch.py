@@ -33,13 +33,17 @@ class SeanceSwitch(RoomEntity, SwitchEntity):
 
     @property
     def is_on(self) -> bool:
-        """True while a séance runs."""
-        return self.room.seance_active
+        """True while a séance runs, or is planned to start."""
+        return self.room.seance_active or self.room.seance_planned
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Start a séance."""
-        await self.room.async_start_seance()
+        """Start a séance now, or at 'Séance start' when that is still to come."""
+        if (problem := await self.room.async_plan_seance()) is not None:
+            self.room.notify(f"Séance not started: {problem}.")
+        self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Stop the séance and hand the room back."""
-        await self.room.async_stop_seance()
+        """Cancel a planned séance, or stop the running one and hand the room back."""
+        if not self.room.cancel_planned_seance():
+            await self.room.async_stop_seance()
+        self.async_write_ha_state()

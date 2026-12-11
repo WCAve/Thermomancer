@@ -40,10 +40,18 @@ Thermostats keep rooms at a steady temperature, so the history they leave behind
 
 **When to run one.** Thermomancer keeps track of which conditions it has seen enough of, counting only stretches of at least half an hour with a known valve: the radiator at (nearly) full power (4 hours needed), the valve shut (6 hours) and the valve partly open (4 hours). When one falls short, the panel's séance section says which and why, and once a room has recorded for a day you get a notification suggesting a séance, at most once a week. You always start it yourself.
 
-1. Set **Séance back by** on the room's device to when you'll be home again.
-2. Switch **Séance** on and leave.
-3. Thermomancer takes over the TRV and drives the valve itself (see **How Thermomancer holds a TRV** below). It runs a sequence of valve steps (shut, partly open, fully open) of 30 minutes to 2 hours each, never letting the room go below *Never colder than* or above *Never warmer than*. An open window closes the valve.
-4. Before you're back, it opens the valve fully until the room reaches *Temperature when you're back*. Then it puts the TRV back exactly as it was. Until the model has passed its accuracy check, reheating starts 3 hours early (configurable per room). After that, Thermomancer works out the lead time itself (see below).
+**Planning one.** Open the **Séance planner** on the Thermomancer panel, pick the room, and fill in:
+
+- **Start**: when the experiments begin, for example when you leave tomorrow morning. Leave it empty to start now.
+- **Back by**: when you'll be home again.
+
+Then press **Plan séance** (or **Start séance now**). A planned séance waits until its start time and then starts by itself, also after a restart; the room's thermostat card shows it as planned. **Cancel plan** forgets it. Reheating starts a few hours before *Back by* (3 hours until the model has learned its own lead), and at least 30 minutes of experiments must fit before that, so a plan that's too short is refused with the reason. The same works without the panel: set the room's **Séance start** and **Séance back by** entities and switch **Séance** on, or call `thermomancer.plan_seance` with `start` and `end` (and `thermomancer.cancel_seance` to cancel).
+
+**What it does.**
+
+1. At the start, Thermomancer takes over the TRV and drives the valve itself (see **How Thermomancer holds a TRV** below), heating control pausing meanwhile.
+2. It runs a sequence of valve steps (shut, partly open, fully open) of 30 minutes to 2 hours each, never letting the room go below *Never colder than* or above *Never warmer than*. An open window closes the valve. The steps are random, so the model sees varied changes, but they aim at what the model is still short of: about three steps in four go to the kind of data that's furthest behind (weighted by how many hours are missing), last at least 45 minutes so they count, and stop being favoured once the séance has made up the shortfall. With nothing missing, every step is equally likely. The panel shows what the current step is gathering and what's still short.
+3. Before you're back, it opens the valve fully until the room reaches *Temperature when you're back*. Then it puts the TRV back exactly as it was and heating control takes over again. Until the model has passed its accuracy check, reheating starts 3 hours early (configurable per room). After that, Thermomancer works out the lead time itself (see below).
 
 The séance stops early, and puts the TRV back, if you switch it off, the room sensor stops reporting for an hour, something else moves the valve or switches the TRV off, or Home Assistant restarts.
 

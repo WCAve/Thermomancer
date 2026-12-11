@@ -17,3 +17,26 @@ reset_model:
     entity:
       integration: thermomancer
       domain: climate
+
+plan_seance:
+  target:
+    entity:
+      integration: thermomancer
+      domain: climate
+  fields:
+    start:
+      required: false
+      example: "2026-12-12 09:00:00"
+      selector:
+        datetime:
+    end:
+      required: true
+      example: "2026-12-12 17:00:00"
+      selector:
+        datetime:
+
+cancel_seance:
+  target:
+    entity:
+      integration: thermomancer
+      domain: climate

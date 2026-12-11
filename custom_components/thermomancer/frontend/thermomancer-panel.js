@@ -44,6 +44,26 @@ function duration(minutes) {
   return h ? `${h} h ${Math.round(minutes % 60)} min` : `${Math.round(minutes)} min`;
 }
 
+// "2026-12-12T09:00" for a datetime-local input, in the browser's time zone.
+function localInput(date) {
+  const d = new Date(date);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function clockTime(iso) {
+  if (!iso) return "–";
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString([], sameDay ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+const REGIME_NAMES = {
+  valve_closed: "the valve shut",
+  part_open: "the valve partly open",
+  full_heat: "full heat",
+};
+
 function bar(label, value, note) {
   const pct = Math.round(100 * (value || 0));
   return `<div class="bar"><span>${esc(label)}</span><div><i style="width:${pct}%"></i></div><b>${pct}%</b><small>${esc(note)}</small></div>`;
@@ -59,6 +79,7 @@ class ThermomancerPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._hours = 24;
     this._roomId = new URLSearchParams(location.search).get("room");
+    this._drafts = {};
   }
 
   set hass(hass) {
@@ -100,6 +121,9 @@ class ThermomancerPanel extends HTMLElement {
     } finally {
       this._busy = false;
     }
+    // Don't redraw under someone typing in a field; the next refresh catches up.
+    const focused = this.shadowRoot?.activeElement;
+    if (focused && ["INPUT", "SELECT"].includes(focused.tagName)) return;
     this._render();
   }
 
@@ -183,11 +207,90 @@ class ThermomancerPanel extends HTMLElement {
       }),
     );
     root.getElementById("export")?.addEventListener("click", () => this._export());
+    if (room) this._bindPlanner(room);
+  }
+
+  _draft(room) {
+    if (!this._drafts[room.id]) {
+      const s = room.seance;
+      const lead = (s.recovery_lead_minutes || 180) * 60_000;
+      const start = s.planned && s.start ? new Date(s.start) : null;
+      const from = start || new Date();
+      this._drafts[room.id] = {
+        start: start ? localInput(start) : "",
+        end: s.planned && s.back_by ? localInput(s.back_by) : localInput(from.getTime() + lead + 3 * 3600_000),
+      };
+    }
+    return this._drafts[room.id];
+  }
+
+  _planner(room) {
+    const s = room.seance;
+    const d = this._draft(room);
+    const leadH = (s.recovery_lead_minutes || 180) / 60;
+    let status;
+    if (s.planned) {
+      status = `<p><strong>Planned:</strong> starts ${esc(clockTime(s.start))}, room back to ${fmt(room.limits.return_temperature, 1, " °C")} by ${esc(clockTime(s.back_by))}.</p>`;
+    } else if (s.phase !== "off") {
+      const aim = s.target ? `, now gathering data with ${esc(REGIME_NAMES[s.target] || s.target)}` : "";
+      const missing = Object.entries(s.still_missing || {})
+        .map(([k, h]) => `${esc(REGIME_NAMES[k] || k)} ${fmt(h, 1)} h`)
+        .join(", ");
+      status = `<p><strong>Running:</strong> ${esc(MODE_NAMES[`seance_${s.phase}`] || s.phase)}${aim}. Reheating from ${esc(clockTime(s.recovery_starts))}, back by ${esc(clockTime(s.back_by))}.</p>
+        ${missing ? `<p><small>Still short after this séance so far: ${missing}.</small></p>` : ""}`;
+    } else {
+      status = `<p class="empty">No séance planned.</p>`;
+    }
+    const busy = s.planned || s.phase !== "off";
+    return `<section><h2>Séance planner</h2>${status}
+      <div class="row"><label>Start <input type="datetime-local" id="plan-start" value="${esc(d.start)}"></label>
+        <label>Back by <input type="datetime-local" id="plan-end" value="${esc(d.end)}"></label></div>
+      <div class="row" style="margin-top:8px">
+        <button id="plan-go"${s.phase !== "off" ? " disabled" : ""}>${d.start ? "Plan séance" : "Start séance now"}</button>
+        ${busy ? `<button id="plan-cancel">${s.planned ? "Cancel plan" : "Stop séance"}</button>` : ""}
+        <small id="plan-result"></small></div>
+      <p><small>Leave Start empty to begin now. Reheating starts ${fmt(leadH, 1)} h before Back by, and at least 30 minutes of experiments must fit before that. While it runs, the séance aims at the data the model is still short of (see Data coverage).</small></p></section>`;
+  }
+
+  _bindPlanner(room) {
+    const root = this.shadowRoot;
+    const d = this._draft(room);
+    const start = root.getElementById("plan-start");
+    const end = root.getElementById("plan-end");
+    const go = root.getElementById("plan-go");
+    if (!start || !end || !go) return;
+    start.addEventListener("input", () => {
+      d.start = start.value;
+      go.textContent = d.start ? "Plan séance" : "Start séance now";
+    });
+    end.addEventListener("input", () => (d.end = end.value));
+    const result = root.getElementById("plan-result");
+    const call = async (service, data) => {
+      result.textContent = "…";
+      try {
+        await this._hass.callService("thermomancer", service, data, { entity_id: room.entities.climate });
+        delete this._drafts[room.id];
+        await this._load();
+      } catch (err) {
+        result.textContent = err.message || String(err);
+      }
+    };
+    go.addEventListener("click", () => {
+      if (!d.end) {
+        result.textContent = "Set Back by first.";
+        return;
+      }
+      const data = { end: d.end.replace("T", " ") + ":00" };
+      if (d.start) data.start = d.start.replace("T", " ") + ":00";
+      call("plan_seance", data);
+    });
+    root.getElementById("plan-cancel")?.addEventListener("click", () => call("cancel_seance", {}));
   }
 
   _sections(room, hist) {
     return [
       this._now(room),
+      this._planner(room),
       this._confidence(room),
       this._telemetry(room, hist),
       this._seances(room, hist),
@@ -216,7 +319,7 @@ class ThermomancerPanel extends HTMLElement {
       ["Window", r.window_detected ? "open <small>(detected from the temperature drop)</small>" : r.window_open ? "open" : "closed"],
       ["Target", `${fmt(c.target, 1, " °C")} <small>${esc(c.preset || (c.override_until ? `manual until ${ago(c.override_until)}` : ""))}</small>`],
       ["Heating", esc(control) + (c.safety_rule ? ` <small>(safety: ${esc(c.safety_rule)})</small>` : "")],
-      ["Séance", s.phase === "off" ? "off" : `${esc(s.phase)}, back by ${ago(s.back_by)}, reheat from ${ago(s.recovery_starts)}`],
+      ["Séance", s.planned ? `planned from ${esc(clockTime(s.start))} until ${esc(clockTime(s.back_by))}` : s.phase === "off" ? "off" : `${esc(s.phase)}, back by ${ago(s.back_by)}, reheat from ${ago(s.recovery_starts)}`],
       ["Issues", room.issues.length ? `<span class="issues">${room.issues.map(esc).join(", ")}</span>` : "none"],
     ])}</section>`;
   }

@@ -1,4 +1,4 @@
-"""'Séance back by' per room: when the room must be warm again."""
+"""Séance times per room: when a planned séance starts, and when the room must be warm again."""
 
 from __future__ import annotations
 
@@ -18,9 +18,36 @@ async def async_setup_entry(
     entry: ThermomancerConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add a back-by entity for every room."""
+    """Add the séance start and back-by entities for every room."""
     for room in entry.runtime_data.rooms.values():
-        async_add_entities([BackByDateTime(room)], config_subentry_id=room.id)
+        async_add_entities(
+            [SeanceStartDateTime(room), BackByDateTime(room)], config_subentry_id=room.id
+        )
+
+
+class SeanceStartDateTime(RoomEntity, DateTimeEntity):
+    """When a planned séance starts; a time in the past means 'now'."""
+
+    _attr_icon = "mdi:clock-start"
+
+    def __init__(self, room) -> None:
+        """Create the entity."""
+        super().__init__(room, "seance_start")
+
+    @property
+    def native_value(self) -> datetime | None:
+        """The configured time."""
+        return self.room.seance_start
+
+    async def async_set_value(self, value: datetime) -> None:
+        """Change the time. A planned séance moves with it, if it still fits."""
+        previous = self.room.seance_start
+        self.room.seance_start = dt_util.as_local(value)
+        if self.room.seance_planned and (problem := await self.room.async_plan_seance()):
+            self.room.seance_start = previous
+            self.room.notify(f"Séance start not changed: {problem}.")
+        self.room.save_state()
+        self.async_write_ha_state()
 
 
 class BackByDateTime(RoomEntity, DateTimeEntity):
