@@ -8,6 +8,7 @@ rooms by itself yet.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -298,3 +299,24 @@ async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
             await hass.async_add_executor_job(data.store.add, list(data.pending))
         await hass.async_add_executor_job(data.store.close)
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> None:
+    """Thermomancer is being deleted: remove everything it stored.
+
+    That is the observation database (every recorded minute, so every learned model)
+    and the saved state (snapshots, shadow scores, targets). Called after unloading,
+    which already put every TRV back and closed the database.
+    """
+    await Store(hass, STATE_VERSION, f"{DOMAIN}.{entry.entry_id}.state").async_remove()
+    directory = Path(hass.config.path(STORAGE_DIR))
+
+    def remove() -> None:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            (directory / f"{DB_FILENAME}{suffix}").unlink(missing_ok=True)
+        # Not empty: leave anything else the user put there.
+        with contextlib.suppress(OSError):
+            directory.rmdir()
+
+    await hass.async_add_executor_job(remove)
+    _LOGGER.info("Deleted Thermomancer's recordings and saved state")

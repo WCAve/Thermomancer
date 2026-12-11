@@ -10,6 +10,7 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ### Added
 
+- Deleting Thermomancer from Home Assistant deletes all its data too: the recordings in `/config/thermomancer/observations.db` and the saved state.
 - A watchdog: if a room's control step hasn't completed for 10 minutes (it hangs or keeps failing), Thermomancer puts the TRV back as it was, stops heating that room and tells you. Press Heat or Off to start again.
 - When Home Assistant shuts down, Thermomancer puts every TRV it controls back as it was, so none is left at 30 °C during a restart, and takes over again after the start. A running séance ends.
 - Shadow mode: every 5 minutes, each room's model replays the last 1 and 3 hours over the inputs that really occurred and is scored against what happened and against "the temperature stays the same". Scores are kept for 7 days and survive restarts. The shadow check passes after a week within ±0.3 °C at 3 hours.

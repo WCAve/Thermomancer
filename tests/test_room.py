@@ -282,3 +282,18 @@ async def test_someone_else_moving_the_valve_aborts(hass: HomeAssistant, freezer
     await tick(hass, freezer, 5)
     assert hass.states.get("switch.woonkamer_seance").state == "off"
     assert hass.states.get("number.valve_open").state == "25"
+
+
+async def test_removing_thermomancer_deletes_its_data(
+    hass: HomeAssistant, tmp_path, freezer
+) -> None:
+    hass.config.config_dir = str(tmp_path)
+    entry, _, _ = await setup(hass)
+    await tick(hass, freezer, 3)
+    db = tmp_path / "thermomancer" / "observations.db"
+    assert db.exists()
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not db.exists()
+    assert not (tmp_path / "thermomancer").exists()
+    assert not (tmp_path / ".storage" / f"thermomancer.{entry.entry_id}.state").exists()
