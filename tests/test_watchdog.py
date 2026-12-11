@@ -32,7 +32,8 @@ async def test_watchdog_hands_back_when_the_tick_keeps_failing(
     entry, room_id, _ = await setup(hass, learn_only=False)
     room = entry.runtime_data.rooms[room_id]
     assert room.control_active
-    assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
+    assert hass.states.get("climate.trv").attributes["temperature"] == 7.0  # the frost backstop
+    assert hass.states.get("number.valve_open").state == "100"
 
     with patch.object(Room, "_run_control", side_effect=RuntimeError("boom")):
         for _ in range(9):

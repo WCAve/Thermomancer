@@ -100,7 +100,17 @@ class FakeHome:
         return handle
 
     def valve(self) -> float:
-        return float(self.hass.states.get("number.valve_open").state)
+        """Where a Sonoff TRVZB's valve really is.
+
+        At the opening degree while the TRV wants to heat (its own sensor below its
+        setpoint), otherwise at 100 - closing degree.
+        """
+        trv = self.hass.states.get("climate.trv")
+        opening = float(self.hass.states.get("number.valve_open").state)
+        closing = float(self.hass.states.get("number.valve_close").state)
+        if trv.attributes["current_temperature"] < trv.attributes["temperature"]:
+            return opening
+        return 100.0 - closing
 
 
 async def setup(hass: HomeAssistant, **room: Any) -> tuple[MockConfigEntry, str, FakeHome]:
@@ -173,7 +183,8 @@ async def test_seance_takes_over_and_hands_back(hass: HomeAssistant) -> None:
     await start(hass)
 
     assert hass.states.get("switch.woonkamer_seance").state == "on"
-    assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
+    assert hass.states.get("climate.trv").attributes["temperature"] == 7.0  # the frost backstop
+    assert hass.states.get("number.valve_open").state == "100"
     assert hass.states.get("sensor.woonkamer_seance_phase").state == "experimenting"
     # Opening and closing degrees move together.
     v = home.valve()

@@ -13,19 +13,19 @@
 > [!NOTE]
 > **Personal project, 100% vibe-coded.** I build Thermomancer for my own home, and all of its code is written by AI with me steering. You're welcome to use it, but I don't offer support, and issues and feature requests may go unanswered. It comes with **no warranty of any kind** (see the [MIT licence](LICENSE)): you use it at your own risk, including any effect on your heating, comfort or energy bill.
 
-Thermomancer is a multi-room heating controller for apartments and houses with a central boiler and smart radiator valves (TRVs). Instead of tuning a fixed formula, it learns a physical model of each room and plans valve openings ahead of time. The model covers how fast a room heats, how fast it loses heat to the outside, and how much warmth comes from other sources such as a PC, the sun or an air conditioner.
+Thermomancer is a multi-room heating controller for apartments and houses with a central boiler and smart radiator valves (TRVs). Instead of tuning a fixed formula, it learns a physical model of each room and plans valve openings ahead of time. The model covers how fast a room heats, how fast it loses heat to the outside, and how much warmth comes from other sources with a power meter, such as a PC.
 
 It is meant to replace thermostat integrations like Versatile Thermostat or Better Thermostat entirely. Everything is in one integration: the thermostats, the learning, the dashboard card and the notifications. You don't need any extra automations or helpers.
 
 ## Why
 
-Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. They don't know that your gaming PC puts 300 W into the bedroom, that the living room keeps radiating heat for hours after the valve closes, or that the sun hits the south windows at 2 pm. The result is overshoot, undershoot and endless re-tuning. Thermomancer models those effects directly.
+Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. They don't know that your gaming PC puts 300 W into the bedroom, or that the living room keeps radiating heat for hours after the valve closes. The result is overshoot, undershoot and endless re-tuning. Thermomancer models those effects directly.
 
 ## Planned features
 
 - **Learned thermal model per room.** A small grey-box model with two nodes, room air and radiator. It is updated continuously with a Kalman filter and refitted nightly.
 - **Predictive control.** It plans valve openings for the next few hours, so it stops heating before the room reaches its setpoint instead of after. A simple PI controller takes over whenever the model isn't trusted.
-- **Other heat sources.** Power plugs (PCs, heaters), air conditioning, solar gain and outdoor temperature all go into the model.
+- **Other heat sources.** Power plugs (PCs, heaters) and the outdoor temperature go into the model.
 - **Window detection.** From contact sensors, or from a sudden temperature drop.
 - **Direct valve control.** For TRVs that expose a valve position (for example Sonoff TRVZB `valve_opening_degree`), with a fallback to setpoint control for other TRVs.
 - **Continuous learning.** Every minute Thermomancer heats a room teaches it something, so the model keeps improving and follows the seasons on its own.
@@ -42,7 +42,7 @@ Thermostats keep rooms at a steady temperature, so the history they leave behind
 
 1. Set **Séance back by** on the room's device to when you'll be home again.
 2. Switch **Séance** on and leave.
-3. Thermomancer takes over the TRV: it sets the TRV's own setpoint to 30 °C so the TRV doesn't close itself, and drives the valve through its opening and closing degrees. It runs a sequence of valve steps (shut, partly open, fully open) of 30 minutes to 2 hours each, never letting the room go below *Never colder than* or above *Never warmer than*. An open window closes the valve.
+3. Thermomancer takes over the TRV and drives the valve itself (see **How Thermomancer holds a TRV** below). It runs a sequence of valve steps (shut, partly open, fully open) of 30 minutes to 2 hours each, never letting the room go below *Never colder than* or above *Never warmer than*. An open window closes the valve.
 4. Before you're back, it opens the valve fully until the room reaches *Temperature when you're back*. Then it puts the TRV back exactly as it was. Until the model has passed its accuracy check, reheating starts 3 hours early (configurable per room). After that, Thermomancer works out the lead time itself (see below).
 
 The séance stops early, and puts the TRV back, if you switch it off, the room sensor stops reporting for an hour, something else moves the valve or switches the TRV off, or Home Assistant restarts.
@@ -96,11 +96,19 @@ data:
 
 Thermomancer heats every room by default. It takes a snapshot of the TRV, as a séance does, and controls the valve from your room sensor right away with a PI controller (which eases off when other heat sources are on). Once the room's model has passed a week of shadow mode (see **Shadow error**) and its confidence is at least 60%, the predictive planner takes over: it plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting.
 
+### How Thermomancer holds a TRV
+
+A Sonoff TRVZB has two valve settings: the *opening degree*, where the valve goes while the TRV wants to heat (its own sensor reads below its setpoint), and the *closing degree*, where it goes otherwise. While Thermomancer holds a TRV (heating or a séance), it sets the TRV's own setpoint to **7 °C** and the opening degree to 100%. The TRV's sensor never reads that low in normal life, so it never wants to heat, and the valve sits wherever the closing degree puts it: Thermomancer steers the valve with the closing degree alone.
+
+That 7 °C is a frost backstop. If Home Assistant crashes or the power goes out and the room gets really cold, the TRV opens fully by itself. It doesn't guard against overheating: after a crash the valve stays where Thermomancer last put it until Home Assistant is back. If a TRV's lowest setpoint is above 7 °C, that is used instead.
+
+A TRV without a closing-degree entity is held the old way: setpoint 30 °C, so it always wants to heat, and Thermomancer steers the opening degree.
+
 ### Learn only
 
 To leave a room's TRV to its own thermostat, switch on *Learn only* in the room's settings (Settings → Devices & services → Thermomancer → the room → Reconfigure). Thermomancer then puts the TRV back as it was and keeps recording and learning, but moves nothing; the thermostat shows why (`blocked_reason: learn_only`). Heat, Off and the target you set are remembered for when you switch Learn only off again. Séances you start still run.
 
-**Heat** follows the schedule. **Off** doesn't switch anything off: it holds the room at its *Never colder than* temperature, and Heat brings back the target you had. Thermomancer never sends "off" to a TRV, anywhere: Sonoff TRVZBs ignore valve positions after that and may start heating on their own. Where it would have to (a TRV that was off before a séance), it turns the TRV down to its lowest setpoint instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off in the room's settings, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Any outside change to the valve or switching the TRV off stops control and puts the TRV back; press Heat or Off to start it again. A séance takes precedence; control resumes when it ends.
+**Heat** follows the schedule. **Off** doesn't switch anything off: it holds the room at its *Never colder than* temperature, and Heat brings back the target you had. Thermomancer never sends "off" to a TRV, anywhere: Sonoff TRVZBs ignore valve positions after that and may start heating on their own. Where it would have to (a TRV that was off before a séance), it turns the TRV down to its lowest setpoint instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off in the room's settings, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Any outside change to the valve, the opening degree or the TRV's setpoint (someone turning its knob), or switching the TRV off, stops control and puts the TRV back; press Heat or Off to start it again. A séance takes precedence; control resumes when it ends.
 
 Two more fallbacks keep a valve from being left where Thermomancer last put it. A watchdog checks every minute that each room's control step still completes; after 10 minutes without one, it puts the TRV back, stops heating that room and notifies you (press Heat or Off to start again). And when Home Assistant shuts down, every TRV is put back as it was and taken over again after the restart. That happens first thing during shutdown, before Home Assistant stops Zigbee, and takes at most 15 seconds; a TRV that doesn't confirm in time is put back as soon as Home Assistant starts again. If Home Assistant crashes or the host goes down, the TRV stays as it was until Home Assistant is back.
 
@@ -166,8 +174,17 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 | 5 | Heating: thermostat, schedule, predictive planner with PI fallback | ✅ (PI from day one, planner after a week of shadow mode) |
 | 6 | Drift alerts and Repairs issues | ✅ |
 | 7 | Lovelace card, sidebar panel and a "stats for nerds" page | ✅ |
-| 8 | All rooms, room coupling, shared boiler limit | ⏳ |
+| 8 | All rooms (the bathroom next) | ⏳ |
 | 9 | Hardening, v1.0, retire Versatile Thermostat | ⏳ |
+
+### Later
+
+Not planned yet, but wanted eventually:
+
+- **Sun.** Model warmth from the sun (its position, and cloud cover from a weather integration), so a sunny afternoon isn't mistaken for a prediction error.
+- **Air conditioning.** Treat an air conditioner that heats as a heat source, and don't fight it.
+- **Rooms affecting each other.** Heat flowing between rooms, for example through an open door.
+- **Database pruning.** Keep only the recordings that are still useful (for example a year) instead of everything.
 
 In a room set to *Learn only*, no valve is touched outside a séance you started.
 

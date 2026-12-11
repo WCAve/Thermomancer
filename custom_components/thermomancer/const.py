@@ -49,9 +49,15 @@ HARD_MAX_TEMPERATURE: Final = 27.0
 TICK_INTERVAL: Final = timedelta(minutes=1)
 # A sensor that has not reported for this long counts as stale.
 STALE_AFTER: Final = timedelta(minutes=60)
-# While the séance runs, the TRV's own setpoint is pushed here so its internal
-# regulation never closes the valve on its own.
+# While Thermomancer holds the valve, the TRV's own setpoint is pushed so its internal
+# regulation can't move the valve. A TRV with only an opening-degree entity is set high,
+# so it always wants to heat and the valve sits at the opening degree Thermomancer writes.
 TRV_SEANCE_SETPOINT: Final = 30.0
+# A TRV with both degrees (Sonoff TRVZB) is set this low instead. It then never wants to
+# heat and the valve sits at 100 - closing degree, which Thermomancer writes; the opening
+# degree stays 100. If Home Assistant dies and the TRV's own sensor drops below this, the
+# TRV opens fully by itself: a frost backstop.
+TRV_FROST_BACKSTOP: Final = 7.0
 
 # Learning: fit on this much history, and refit daily at this time.
 LEARN_WINDOW: Final = timedelta(days=60)

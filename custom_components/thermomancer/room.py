@@ -48,6 +48,7 @@ from .const import (
     LEARNED_LEAD_MIN,
     PLANNER_MIN_CONFIDENCE,
     STALE_AFTER,
+    TRV_FROST_BACKSTOP,
     TRV_SEANCE_SETPOINT,
 )
 from .controller import (
@@ -201,6 +202,8 @@ class Room:
         self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
         self._last_write_at: datetime | None = None
+        # The TRV setpoint Thermomancer set at takeover (7 °C or 30 °C).
+        self._held_at: float = TRV_SEANCE_SETPOINT
         self._listeners: list[Callable[[], None]] = []
         self._busy = asyncio.Lock()
         # Watchdog: when the last minute tick completed, and whether it has tripped.
@@ -395,6 +398,36 @@ class Room:
 
     # ----------------------------------------------------------------- readings
 
+    @property
+    def steers_closing(self) -> bool:
+        """True when the valve is driven through the closing degree (TRV held at 7 °C)."""
+        return self.valve_closing is not None
+
+    def _hold_setpoint(self) -> float:
+        """The TRV setpoint while Thermomancer holds the valve."""
+        if not self.steers_closing:
+            return TRV_SEANCE_SETPOINT
+        trv = self.hass.states.get(self.trv)
+        low = trv.attributes.get("min_temp") if trv is not None else None
+        return (
+            max(TRV_FROST_BACKSTOP, float(low))
+            if isinstance(low, (int, float))
+            else (TRV_FROST_BACKSTOP)
+        )
+
+    def _valve_position(self) -> float | None:
+        """Where the valve is, as far as Thermomancer drives it.
+
+        Holding a TRV with both degrees, that is 100 - closing degree; otherwise the
+        opening degree (meaningless while the TRV regulates by itself, and then not
+        trusted for learning).
+        """
+        get = self.hass.states.get
+        if self.owner is not None and self.steers_closing:
+            closing = _float(get(self.valve_closing))
+            return None if closing is None else 100.0 - closing
+        return _float(get(self.valve_opening))
+
     def read(self, now: datetime) -> Readings:
         """Read all inputs from the state machine."""
         get = self.hass.states.get
@@ -413,7 +446,7 @@ class Room:
             t_room=t_room,
             t_radiator=t_rad,
             t_outdoor=_float(get(self.outdoor_sensor)) if self.outdoor_sensor else None,
-            valve=_float(get(self.valve_opening)),
+            valve=self._valve_position(),
             heat_power=sum(powers) if powers else None,
             window_open=any(
                 (s := get(e)) is not None and s.state == STATE_ON for e in self.window_sensors
@@ -717,17 +750,26 @@ class Room:
         trv = self.hass.states.get(self.trv)
         if trv is not None and trv.state == "off":
             return f"{self.trv} was switched off"
-        if (
+        settled = (
             self._last_written is not None
             and self._last_write_at is not None
             and now - self._last_write_at > WRITE_SETTLE
-            and r.valve is not None
-            and abs(r.valve - self._last_written) > VALVE_TOLERANCE
-        ):
+        )
+        if not settled:
+            return None
+        assert self._last_written is not None
+        if r.valve is not None and abs(r.valve - self._last_written) > VALVE_TOLERANCE:
             return (
                 f"something else changed the valve to {r.valve:.0f}% "
                 f"(Thermomancer set {self._last_written:.0f}%)"
             )
+        if self.steers_closing:
+            opening = _float(self.hass.states.get(self.valve_opening))
+            if opening is not None and abs(opening - 100.0) > VALVE_TOLERANCE:
+                return f"something else changed the opening degree to {opening:.0f}%"
+            have = trv.attributes.get("temperature") if trv is not None else None
+            if isinstance(have, (int, float)) and abs(have - self._held_at) > 0.25:
+                return f"something else changed the TRV's setpoint to {have:g} °C"
         return None
 
     # ------------------------------------------------------------------ actions
@@ -761,10 +803,14 @@ class Room:
         value = float(max(0, min(100, round(value))))
         if self._last_written == value:
             return
-        await self._call("number", "set_value", {"entity_id": self.valve_opening, "value": value})
-        if self.valve_closing:
+        if self.steers_closing:
+            # The TRV sits below its setpoint-to-heat, so the closing degree is the valve.
             await self._call(
                 "number", "set_value", {"entity_id": self.valve_closing, "value": 100 - value}
+            )
+        else:
+            await self._call(
+                "number", "set_value", {"entity_id": self.valve_opening, "value": value}
             )
         self._last_written = value
         self._last_write_at = now
@@ -821,7 +867,12 @@ class Room:
         await self.async_tick(now)
 
     async def _take_over(self, owner: str) -> None:
-        """Snapshot the TRV (persisted first), then let it open fully on our valve."""
+        """Snapshot the TRV (persisted first), then set it up for Thermomancer's valve.
+
+        A TRV with both degrees goes to the 7 °C frost backstop with the opening degree
+        at 100; the closing degree then sets the valve. One with only an opening degree
+        goes to 30 °C, so it always wants to heat and the opening degree sets the valve.
+        """
         if self.snapshot is not None:
             raise RuntimeError("the TRV hasn't been handed back yet")
         get = self.hass.states.get
@@ -836,11 +887,16 @@ class Room:
         self.save_state()  # persist before touching anything
         self._last_written = None
         await self._call("climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"})
+        self._held_at = self._hold_setpoint()
         await self._call(
             "climate",
             "set_temperature",
-            {"entity_id": self.trv, "temperature": TRV_SEANCE_SETPOINT},
+            {"entity_id": self.trv, "temperature": self._held_at},
         )
+        if self.steers_closing:
+            await self._call(
+                "number", "set_value", {"entity_id": self.valve_opening, "value": 100.0}
+            )
 
     async def async_stop_seance(self, reason: str = "you stopped it") -> None:
         """Stop on request."""
