@@ -24,7 +24,6 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_CONTROL_ENABLED,
     CONF_OUTDOOR_SENSOR,
     DB_FILENAME,
     DOMAIN,
@@ -71,25 +70,6 @@ class ThermomancerData:
 type ThermomancerConfigEntry = ConfigEntry[ThermomancerData]
 
 
-async def async_migrate_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> bool:
-    """Migrate an entry to the current version.
-
-    1.2: comfort control became opt-out, so it is switched on for existing rooms.
-    """
-    if entry.version > 1:
-        return False
-    if entry.minor_version < 2:
-        for subentry in entry.subentries.values():
-            if subentry.subentry_type != SUBENTRY_ROOM:
-                continue
-            hass.config_entries.async_update_subentry(
-                entry, subentry, data={**subentry.data, CONF_CONTROL_ENABLED: True}
-            )
-        hass.config_entries.async_update_entry(entry, minor_version=2)
-        _LOGGER.info("Comfort control is now on by default; switched it on for existing rooms")
-    return True
-
-
 async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> bool:
     """Set up Thermomancer from a config entry."""
     data = ThermomancerData()
@@ -118,7 +98,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         if back_by := room_saved.get("back_by"):
             room.back_by = dt_util.parse_datetime(back_by)
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
-        # Before 0.4, "off" meant "comfort control not switched on" and was the default;
+        # Before 0.3, "off" meant "control not switched on" and was the default;
         # now Off holds the minimum, so older saved states start in Heat.
         legacy = "resume_target" not in room_saved
         room.hvac_on = True if legacy else bool(room_saved.get("hvac_on", True))
@@ -154,7 +134,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
                         else "The TRV isn't online yet; Thermomancer puts it back as soon as it is."
                     )
                 )
-    # Comfort control that was on picks up again with a fresh snapshot.
+    # Heating control picks up again with a fresh snapshot.
     for room in data.rooms.values():
         await room.async_resume_after_start()
 

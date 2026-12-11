@@ -45,16 +45,16 @@
             "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen",
             "comfort_temperature": "Comforttemperatuur",
             "eco_temperature": "Ecotemperatuur",
-            "control_enabled": "Comfortregeling"
+            "learn_only": "Alleen leren"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
-            "control_enabled": "Laat Thermomancer deze kamer zelf verwarmen op basis van de kamersensor. Standaard aan; zet het uit om de TRV op zijn eigen thermostaat te laten werken terwijl Thermomancer blijft leren. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
             "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
-            "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren."
+            "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
+            "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet."
           }
         },
         "reconfigure": {
@@ -75,16 +75,16 @@
             "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen",
             "comfort_temperature": "Comforttemperatuur",
             "eco_temperature": "Ecotemperatuur",
-            "control_enabled": "Comfortregeling"
+            "learn_only": "Alleen leren"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
-            "control_enabled": "Laat Thermomancer deze kamer zelf verwarmen op basis van de kamersensor. Standaard aan; zet het uit om de TRV op zijn eigen thermostaat te laten werken terwijl Thermomancer blijft leren. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
             "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
-            "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren."
+            "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
+            "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet."
           }
         }
       },
@@ -168,13 +168,10 @@
     },
     "reset_model": {
       "name": "Model wissen",
-      "description": "Vergeet het geleerde model en de schaduwscores van een kamer en leer alleen nog van gegevens vanaf nu. Voor als de kamer blijvend veranderd is, zoals een nieuwe radiator of isolatie. De opnames blijven bewaard. Comfortregeling stopt tot het nieuwe model een week schaduwmodus heeft doorstaan."
+      "description": "Vergeet het geleerde model en de schaduwscores van een kamer en leer alleen nog van gegevens vanaf nu. Voor als de kamer blijvend veranderd is, zoals een nieuwe radiator of isolatie. De opnames blijven bewaard. Het verwarmen gaat door met de PI-regelaar tot het nieuwe model een week schaduwmodus heeft doorstaan."
     }
   },
   "exceptions": {
-    "control_not_enabled": {
-      "message": "Comfortregeling staat uit voor deze kamer. Zet eerst 'Comfortregeling' aan in de instellingen van de kamer."
-    },
     "invalid_schedule": {
       "message": "Dit schema kan niet gebruikt worden: {error}."
     }
@@ -186,7 +183,7 @@
     },
     "sensor_stale": {
       "title": "{room}: kamertemperatuursensor meldt zich niet",
-      "description": "De temperatuursensor van {room} heeft al een uur niets gemeld. Seances stoppen en de comfortregeling houdt de klep op 30% tot hij terug is. Controleer de batterij en verbinding van de sensor. Deze melding verdwijnt vanzelf."
+      "description": "De temperatuursensor van {room} heeft al een uur niets gemeld. Seances stoppen en Thermomancer houdt de klep op 30% tot hij terug is. Controleer de batterij en verbinding van de sensor. Deze melding verdwijnt vanzelf."
     },
     "trv_unavailable": {
       "title": "{room}: radiatorthermostaat niet beschikbaar",

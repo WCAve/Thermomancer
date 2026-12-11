@@ -6,6 +6,10 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- *Comfort control* is gone as a name: Thermomancer simply heats the room. The room option to stop that is now **Learn only** (`learn_only`, off by default), which leaves the TRV to its own thermostat while Thermomancer keeps learning. The old `control_enabled` setting isn't read anymore, so a room that had it off starts heating; switch on Learn only to keep it hands-off. The thermostat's `blocked_reason` for it is now `learn_only`.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

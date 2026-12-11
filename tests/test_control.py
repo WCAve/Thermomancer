@@ -1,23 +1,20 @@
-"""Integration tests: the room thermostat and comfort control."""
+"""Integration tests: the room thermostat and heating control."""
 
 from __future__ import annotations
 
 from unittest.mock import PropertyMock, patch
 
 import pytest
-from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.thermomancer.const import DOMAIN, SUBENTRY_ROOM
 from custom_components.thermomancer.controller import SAFE_VALVE
 from custom_components.thermomancer.model import fit_room
 from custom_components.thermomancer.room import Room
 
 from .test_learning import _fill
 from .test_model import simulate
-from .test_room import ROOM_DATA, FakeHome, setup, start, tick
+from .test_room import ROOM_DATA, setup, start, tick
 
 CLIMATE = "climate.woonkamer"
 
@@ -49,7 +46,7 @@ async def test_thermostat_without_control(hass: HomeAssistant) -> None:
     state = hass.states.get(CLIMATE)
     assert state.state == "heat"
     assert state.attributes["hvac_action"] == "off"
-    assert state.attributes["blocked_reason"] == "control_not_enabled"
+    assert state.attributes["blocked_reason"] == "learn_only"
     assert state.attributes["preset_mode"] in ("comfort", "eco")
     assert state.attributes["temperature"] in (21.0, 18.0)
     assert home.calls == []
@@ -63,12 +60,12 @@ async def test_modes_without_control_touch_nothing(hass: HomeAssistant) -> None:
     await _heat(hass)
     state = hass.states.get(CLIMATE)
     assert state.state == "heat"
-    assert state.attributes["blocked_reason"] == "control_not_enabled"
+    assert state.attributes["blocked_reason"] == "learn_only"
     assert home.calls == []
 
 
 async def test_control_starts_before_shadow_mode_passed(hass: HomeAssistant, freezer) -> None:
-    _, _, home = await setup(hass, control_enabled=True)
+    _, _, home = await setup(hass, learn_only=False)
     assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
     await _set_target(hass, 22.0)
     await tick(hass, freezer)
@@ -80,7 +77,7 @@ async def test_control_starts_before_shadow_mode_passed(hass: HomeAssistant, fre
 
 
 async def test_off_holds_the_minimum_and_heat_restores(hass: HomeAssistant, freezer) -> None:
-    entry, _, home = await setup(hass, control_enabled=True)
+    entry, _, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
     await tick(hass, freezer)
     state = hass.states.get(CLIMATE)
@@ -105,14 +102,14 @@ async def test_off_holds_the_minimum_and_heat_restores(hass: HomeAssistant, free
     assert state.state == "heat"
     assert state.attributes["temperature"] == 22.0
 
-    # Only unloading (or switching comfort control off in the room settings) hands back.
+    # Only unloading (or switching on Learn only in the room settings) hands back.
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert home.valve() == 25
     assert hass.states.get("climate.trv").attributes["temperature"] == 22
 
 
 async def test_setting_a_temperature_while_off_heats(hass: HomeAssistant) -> None:
-    await setup(hass, control_enabled=True)
+    await setup(hass, learn_only=False)
     await hass.services.async_call(
         "climate", "set_hvac_mode", {"entity_id": CLIMATE, "hvac_mode": "off"}, blocking=True
     )
@@ -124,7 +121,7 @@ async def test_setting_a_temperature_while_off_heats(hass: HomeAssistant) -> Non
 
 
 async def test_turn_off_never_reaches_the_trv(hass: HomeAssistant) -> None:
-    _, _, home = await setup(hass, control_enabled=True)
+    _, _, home = await setup(hass, learn_only=False)
     await hass.services.async_call("climate", "turn_off", {"entity_id": CLIMATE}, blocking=True)
     await hass.async_block_till_done()
     assert hass.states.get("climate.trv").state == "heat"
@@ -151,7 +148,7 @@ async def test_restore_turns_down_a_trv_that_was_off(hass: HomeAssistant, freeze
 
 @pytest.mark.usefixtures("shadow_passed")
 async def test_safety_rules_win(hass: HomeAssistant, freezer) -> None:
-    _, _, home = await setup(hass, control_enabled=True)
+    _, _, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
     hass.states.async_set("binary_sensor.window", "on")
     await tick(hass, freezer)
@@ -167,7 +164,7 @@ async def test_safety_rules_win(hass: HomeAssistant, freezer) -> None:
 
 @pytest.mark.usefixtures("shadow_passed")
 async def test_outside_change_stops_control(hass: HomeAssistant, freezer) -> None:
-    _, room_id, home = await setup(hass, control_enabled=True)
+    _, room_id, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
     await _heat(hass)
     await tick(hass, freezer)
@@ -186,7 +183,7 @@ async def test_outside_change_stops_control(hass: HomeAssistant, freezer) -> Non
 
 @pytest.mark.usefixtures("shadow_passed")
 async def test_seance_takes_precedence(hass: HomeAssistant, freezer) -> None:
-    _, _, home = await setup(hass, control_enabled=True)
+    _, _, home = await setup(hass, learn_only=False)
     await _heat(hass)
     await start(hass)
     state = hass.states.get(CLIMATE)
@@ -208,7 +205,7 @@ async def test_seance_takes_precedence(hass: HomeAssistant, freezer) -> None:
 
 @pytest.mark.usefixtures("shadow_passed")
 async def test_control_survives_reload(hass: HomeAssistant, freezer) -> None:
-    entry, _, home = await setup(hass, control_enabled=True)
+    entry, _, home = await setup(hass, learn_only=False)
     await _heat(hass)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
@@ -253,7 +250,7 @@ async def test_override_and_preset(hass: HomeAssistant) -> None:
 
 @pytest.mark.usefixtures("shadow_passed")
 async def test_planner_used_when_model_confident(hass: HomeAssistant, freezer) -> None:
-    entry, room_id, _ = await setup(hass, control_enabled=True)
+    entry, room_id, _ = await setup(hass, learn_only=False)
     room = entry.runtime_data.rooms[room_id]
     fit = fit_room(simulate(48, seed=3))
     assert fit.confidence >= 60
@@ -268,7 +265,7 @@ async def test_planner_used_when_model_confident(hass: HomeAssistant, freezer) -
 
 @pytest.mark.usefixtures("shadow_passed")
 async def test_detected_window_closes_the_valve(hass: HomeAssistant, freezer) -> None:
-    _, _, home = await setup(hass, control_enabled=True)
+    _, _, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
     await _heat(hass)
     await tick(hass, freezer)
@@ -287,7 +284,7 @@ async def test_detected_window_closes_the_valve(hass: HomeAssistant, freezer) ->
 
 @pytest.mark.usefixtures("shadow_passed")
 async def test_window_detection_can_be_switched_off(hass: HomeAssistant, freezer) -> None:
-    await setup(hass, control_enabled=True, window_detection=False)
+    await setup(hass, learn_only=False, window_detection=False)
     await _set_target(hass, 22.0)
     await _heat(hass)
     for temp in ("20.0", "19.4"):
@@ -298,7 +295,7 @@ async def test_window_detection_can_be_switched_off(hass: HomeAssistant, freezer
 
 @pytest.mark.usefixtures("shadow_passed")
 async def test_reset_model(hass: HomeAssistant, freezer) -> None:
-    entry, room_id, _ = await setup(hass, control_enabled=True)
+    entry, room_id, _ = await setup(hass, learn_only=False)
     room = entry.runtime_data.rooms[room_id]
     await _heat(hass)
     await tick(hass, freezer)
@@ -364,9 +361,9 @@ async def test_restore_is_verified(hass: HomeAssistant, freezer) -> None:
     assert home.valve() == 25
 
 
-async def test_control_is_on_by_default(hass: HomeAssistant) -> None:
-    """A room saved without the option gets comfort control."""
-    data = {k: v for k, v in ROOM_DATA.items() if k != "control_enabled"}
+async def test_heating_is_on_by_default(hass: HomeAssistant) -> None:
+    """A room saved without the option is heated: Learn only is off by default."""
+    data = {k: v for k, v in ROOM_DATA.items() if k != "learn_only"}
     with patch("tests.test_room.ROOM_DATA", data):
         await setup(hass)
     assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
@@ -375,36 +372,9 @@ async def test_control_is_on_by_default(hass: HomeAssistant) -> None:
     assert state.attributes["blocked_reason"] is None
 
 
-async def test_migration_switches_control_on(hass: HomeAssistant) -> None:
-    """Rooms saved before 1.2 had the opt-in off; the migration turns it on."""
-    home = FakeHome(hass)
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        version=1,
-        minor_version=1,
-        data={"outdoor_sensor": "sensor.outdoor"},
-        subentries_data=[
-            ConfigSubentryData(
-                data=ROOM_DATA | {"control_enabled": False},
-                subentry_type=SUBENTRY_ROOM,
-                title="Woonkamer",
-                unique_id=None,
-            )
-        ],
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    home.register()
-    assert entry.minor_version == 2
-    subentry = next(iter(entry.subentries.values()))
-    assert subentry.data["control_enabled"] is True
-    assert next(iter(entry.runtime_data.rooms.values())).control_enabled
-
-
 async def test_a_new_target_acts_right_away(hass: HomeAssistant, freezer) -> None:
     """Lowering the target closes the valve now, not at the next 5-minute step."""
-    _, _, home = await setup(hass, control_enabled=True)
+    _, _, home = await setup(hass, learn_only=False)
     await _set_target(hass, 24.0)
     await tick(hass, freezer)
     assert home.valve() == 100

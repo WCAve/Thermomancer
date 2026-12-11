@@ -10,13 +10,13 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
 - Safety beats cleverness. Any code path that writes to a valve needs hard limits, frost
   protection and a fallback when inputs are stale or unavailable.
 - Valves are only written by a séance the user started (within the comfort band) or by
-  comfort control the user switched on. Either way a snapshot is persisted first and
+  heating control, which runs unless the room is set to Learn only. Either way a snapshot is persisted first and
   restored on stop, unload, restart, stale sensors (séance) or any outside change to the
   valve. Thermomancer never controls other thermostat integrations (such as Versatile
-  Thermostat); the user disables those by hand. Comfort control is on by default and can be
-  switched off per room (`control_enabled`). It starts with the PI controller; the predictive
+  Thermostat); the user disables those by hand. Heating control is on by default; the per-room
+  option *Learn only* (`learn_only`) switches it off. It starts with the PI controller; the predictive
   planner is only used once the model has passed a week of shadow mode. The thermostat's
-  Off holds `comfort_min`. A séance takes precedence over comfort control.
+  Off holds `comfort_min`. A séance takes precedence over heating control.
 - Never send `hvac_mode: off` (or `turn_off`) to a TRV, anywhere: Sonoff TRVZBs then
   ignore valve writes and may heat by themselves. `Room._call` turns such calls into the
   TRV's lowest setpoint, and the test FakeHome fails any test that tries.

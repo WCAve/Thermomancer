@@ -7,7 +7,7 @@ import { CHART_CSS, COLORS, chart, esc, fmt, modeColor } from "./thermomancer-ch
 const REFRESH_MS = 60_000;
 
 const BLOCKED = {
-  control_not_enabled: "Comfort control is off in the room settings",
+  learn_only: "Learn only",
   control_stopped: "Stopped after an outside change; press Heat or Off",
   seance_running: "Paused for the séance",
 };
@@ -106,7 +106,7 @@ class ThermomancerCard extends HTMLElement {
     } else if (c.hvac_on) {
       status = BLOCKED[c.blocked] || "Waiting";
     } else {
-      status = "Comfort control off";
+      status = "Off";
     }
     const chips = [
       m ? `Confidence ${m.confidence}%` : "Not learned yet",
