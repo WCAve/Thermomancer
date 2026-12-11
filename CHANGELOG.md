@@ -6,6 +6,11 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Shadow mode: every 5 minutes, each room's model replays the last 1 and 3 hours over the inputs that really occurred and is scored against what happened and against "the temperature stays the same". Scores are kept for 7 days and survive restarts. The shadow check passes after a week within ±0.3 °C at 3 hours.
+- Sensors per room: predicted temperature in 1 hour and in 3 hours, and the rolling shadow error.
+
 ## [0.2.0]
 
 ### Added

@@ -5,7 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPower, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfPower,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -30,6 +36,9 @@ async def async_setup_entry(
                 HeatLossSensor(room),
                 OutdoorTimeConstantSensor(room),
                 WarmupSensor(room),
+                ForecastSensor(room, 1),
+                ForecastSensor(room, 3),
+                ShadowErrorSensor(room),
             ],
             config_subentry_id=room.id,
         )
@@ -184,3 +193,58 @@ class WarmupSensor(RoomEntity, SensorEntity):
     def native_value(self) -> int | None:
         """Minutes, or unknown without a model or when out of reach."""
         return self.room.warmup_minutes
+
+
+class ForecastSensor(RoomEntity, SensorEntity):
+    """Room temperature the model expects in 1 or 3 hours, heating effort held."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+    _attr_icon = "mdi:crystal-ball"
+
+    def __init__(self, room, hours: int) -> None:
+        """Create the sensor."""
+        super().__init__(room, f"forecast_{hours}h")
+        self._hours = hours
+
+    @property
+    def native_value(self) -> float | None:
+        """Predicted °C."""
+        value = self.room.forecast_1h if self._hours == 1 else self.room.forecast_3h
+        return round(value, 2) if value is not None else None
+
+
+class ShadowErrorSensor(RoomEntity, SensorEntity):
+    """Rolling 7-day error of 3-hour predictions against what really happened."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE_DELTA
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:target"
+
+    def __init__(self, room) -> None:
+        """Create the sensor."""
+        super().__init__(room, "shadow_error")
+
+    @property
+    def native_value(self) -> float | None:
+        """°C, root mean square over 7 days."""
+        return self.room.shadow.stats().rmse_3h
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The other scores and the gate."""
+        stats = self.room.shadow.stats()
+        return {
+            "error_1h": stats.rmse_1h,
+            "persistence_error_1h": stats.persistence_1h,
+            "persistence_error_3h": stats.persistence_3h,
+            "scored_1h": stats.scored_1h,
+            "scored_3h": stats.scored_3h,
+            "days_scored": stats.days,
+            "shadow_passed": stats.passed,
+        }

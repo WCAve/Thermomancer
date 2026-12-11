@@ -1,0 +1,263 @@
+"""Shadow mode: score the room model against what really happens. Pure Python, no HA imports.
+
+Every 5 minutes the scorer closes a step of averaged readings. For the steps that
+started 1 and 3 hours earlier it replays the model over the inputs that really
+occurred and compares the result with the room temperature now:
+
+- when the valve position was known for the whole stretch (a séance, or Thermomancer
+  controlling the room), the full model runs, radiator included;
+- otherwise the TRV moved its valve by itself, so the measured radiator temperature
+  is fed in and only the room part is tested.
+
+Errors are kept for 7 days, together with the error of "the temperature stays the
+same". The shadow gate passes when a full week has been scored, 3-hour errors are
+within the roadmap's ±0.3 °C, and the model beats persistence.
+
+The scorer also makes the live forecast shown on the room's sensors: from now, with
+the current heating effort, outdoor temperature and heat sources held.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any
+
+from .model import DT_HOURS, GATE_RMSE_3H, H1, H3, STEP_SECONDS, ModelFit
+
+KEEP_SECONDS = 7 * 24 * 3600
+GATE_DAYS = 7.0
+# Steps of history kept for replays: 3 hours plus one.
+BUFFER_STEPS = H3 + 1
+# Minutes needed in a step before it counts.
+MIN_MINUTES = 3
+
+
+@dataclass
+class StepObs:
+    """Averaged readings for one 5-minute step."""
+
+    step: int
+    t_room: float | None
+    t_rad: float | None
+    t_out: float | None
+    u: float | None  # 0..1 when known for the whole step
+    p_kw: float
+    window_open: bool
+
+
+@dataclass
+class _Acc:
+    step: int
+    n: int = 0
+    rooms: list[float] = field(default_factory=list)
+    rads: list[float] = field(default_factory=list)
+    outs: list[float] = field(default_factory=list)
+    us: list[float | None] = field(default_factory=list)
+    ps: list[float] = field(default_factory=list)
+    window: bool = False
+
+
+def _mean(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+@dataclass
+class ShadowStats:
+    """Rolling 7-day scores."""
+
+    rmse_1h: float | None
+    rmse_3h: float | None
+    persistence_1h: float | None
+    persistence_3h: float | None
+    scored_1h: int
+    scored_3h: int
+    days: float
+
+    @property
+    def passed(self) -> bool:
+        """A week scored, within ±0.3 °C at 3 hours, and better than persistence."""
+        return (
+            self.days >= GATE_DAYS
+            and self.rmse_3h is not None
+            and self.persistence_3h is not None
+            and self.rmse_3h <= GATE_RMSE_3H
+            and self.rmse_3h < self.persistence_3h
+        )
+
+
+class ShadowScorer:
+    """Collects minutes into steps, replays the model and keeps the errors."""
+
+    def __init__(self) -> None:
+        """Start empty."""
+        self.buffer: deque[StepObs] = deque(maxlen=BUFFER_STEPS)
+        # (ts, horizon steps, squared model error, squared persistence error)
+        self.errors: deque[tuple[float, int, float, float]] = deque()
+        self._acc: _Acc | None = None
+
+    # ---------------------------------------------------------------- storage
+
+    def as_dict(self) -> dict[str, Any]:
+        """Errors for the state store (the step buffer is rebuilt after a restart)."""
+        return {"errors": [list(e) for e in self.errors]}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> ShadowScorer:
+        """Load what as_dict wrote."""
+        scorer = cls()
+        for e in (data or {}).get("errors", []):
+            ts, h, sqm, sqp = e
+            scorer.errors.append((float(ts), int(h), float(sqm), float(sqp)))
+        return scorer
+
+    # ------------------------------------------------------------------ input
+
+    def add_minute(
+        self,
+        ts: float,
+        t_room: float | None,
+        t_rad: float | None,
+        t_out: float | None,
+        valve: float | None,
+        p_w: float | None,
+        window_open: bool,
+        fit: ModelFit | None,
+    ) -> bool:
+        """Add one minute. Returns True when a step closed (and was scored)."""
+        step = int(ts // STEP_SECONDS)
+        closed = False
+        if self._acc is not None and self._acc.step != step:
+            self._close(self._acc, ts, fit)
+            closed = True
+            self._acc = None
+        if self._acc is None:
+            self._acc = _Acc(step)
+        acc = self._acc
+        acc.n += 1
+        if t_room is not None:
+            acc.rooms.append(t_room)
+        if t_rad is not None:
+            acc.rads.append(t_rad)
+        if t_out is not None:
+            acc.outs.append(t_out)
+        acc.us.append(None if valve is None else valve / 100.0)
+        acc.ps.append((p_w or 0.0) / 1000.0)
+        acc.window = acc.window or window_open
+        return closed
+
+    def _close(self, acc: _Acc, now: float, fit: ModelFit | None) -> None:
+        if acc.n < MIN_MINUTES:
+            return
+        known = [u for u in acc.us if u is not None]
+        obs = StepObs(
+            step=acc.step,
+            t_room=_mean(acc.rooms),
+            t_rad=_mean(acc.rads),
+            t_out=_mean(acc.outs),
+            u=sum(known) / len(known) if len(known) == len(acc.us) else None,
+            p_kw=_mean(acc.ps) or 0.0,
+            window_open=acc.window,
+        )
+        if self.buffer and self.buffer[-1].step != obs.step - 1:
+            self.buffer.clear()  # a gap: replays can't cross it
+        self.buffer.append(obs)
+        if fit is not None and fit.usable:
+            for horizon in (H1, H3):
+                self._score(horizon, now, fit)
+        self._trim(now)
+
+    # ---------------------------------------------------------------- scoring
+
+    def _score(self, horizon: int, now: float, fit: ModelFit) -> None:
+        if len(self.buffer) < horizon + 1:
+            return
+        window = list(self.buffer)[-(horizon + 1) :]
+        if any(o.window_open or o.t_room is None or o.t_rad is None for o in window):
+            return
+        start, end = window[0], window[-1]
+        assert start.t_room is not None and start.t_rad is not None
+        assert end.t_room is not None
+        full = all(o.u is not None for o in window[:-1])
+        t_room, t_rad = start.t_room, start.t_rad
+        for o in window[:-1]:
+            if full:
+                t_room, t_rad = fit.step(t_room, t_rad, o.u or 0.0, o.t_out, o.p_kw)
+            else:
+                # Room part only: the radiator follows what was measured.
+                assert o.t_rad is not None
+                t_room, _ = fit.step(t_room, o.t_rad, 0.0, o.t_out, o.p_kw)
+            if not math.isfinite(t_room):
+                return
+        self.errors.append(
+            (now, horizon, (t_room - end.t_room) ** 2, (start.t_room - end.t_room) ** 2)
+        )
+
+    def _trim(self, now: float) -> None:
+        while self.errors and self.errors[0][0] < now - KEEP_SECONDS:
+            self.errors.popleft()
+
+    def reset(self) -> None:
+        """Forget all scores, for example after the model was reset."""
+        self.errors.clear()
+
+    def stats(self) -> ShadowStats:
+        """Scores over the last 7 days."""
+
+        def rmse(horizon: int, col: int) -> float | None:
+            sq = [e[col] for e in self.errors if e[1] == horizon]
+            return round(math.sqrt(sum(sq) / len(sq)), 3) if sq else None
+
+        days = (self.errors[-1][0] - self.errors[0][0]) / 86400 if len(self.errors) > 1 else 0.0
+        return ShadowStats(
+            rmse_1h=rmse(H1, 2),
+            rmse_3h=rmse(H3, 2),
+            persistence_1h=rmse(H1, 3),
+            persistence_3h=rmse(H3, 3),
+            scored_1h=sum(1 for e in self.errors if e[1] == H1),
+            scored_3h=sum(1 for e in self.errors if e[1] == H3),
+            days=round(days, 2),
+        )
+
+    # ------------------------------------------------------------- live forecast
+
+    def heating_effort(self, fit: ModelFit) -> float | None:
+        """The valve opening the recent radiator temperatures imply, 0..1.
+
+        Used when the TRV regulates by itself and nobody knows its valve: solve the
+        radiator equation for u over the last 30 minutes.
+        """
+        recent = [o for o in list(self.buffer)[-7:] if o.t_room is not None and o.t_rad is not None]
+        e = fit.coefficients.get("e", 0.0)
+        if len(recent) < 2 or e <= 0:
+            return None
+        f = fit.coefficients.get("f", 0.0)
+        g = fit.coefficients.get("g", 0.0)
+        hours = (recent[-1].step - recent[0].step) * DT_HOURS
+        if hours <= 0:
+            return None
+        assert recent[-1].t_rad is not None and recent[0].t_rad is not None
+        slope = (recent[-1].t_rad - recent[0].t_rad) / hours
+        gaps = [o.t_rad - o.t_room for o in recent]  # type: ignore[operator]
+        u = (slope + f * sum(gaps) / len(gaps) - g) / e
+        return min(1.0, max(0.0, u))
+
+
+def forecast(
+    fit: ModelFit,
+    t_room: float,
+    t_rad: float,
+    u: float,
+    t_out: float | None,
+    p_kw: float,
+    steps: int,
+) -> float | None:
+    """Room temperature after `steps` 5-minute steps with all inputs held."""
+    if not fit.usable:
+        return None
+    for _ in range(steps):
+        t_room, t_rad = fit.step(t_room, t_rad, u, t_out, p_kw)
+        if not math.isfinite(t_room):
+            return None
+    return t_room

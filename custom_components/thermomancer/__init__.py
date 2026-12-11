@@ -35,6 +35,7 @@ from .const import (
 )
 from .model import ModelFit, fit_room
 from .room import Room
+from .shadow import ShadowScorer
 from .store import ObservationStore, Sample
 
 _LOGGER = logging.getLogger(__name__)
@@ -76,16 +77,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
 
     @callback
     def save_state() -> None:
-        state_store.async_delay_save(
-            lambda: {
-                room_id: {
-                    "snapshot": room.snapshot,
-                    "back_by": room.back_by.isoformat() if room.back_by else None,
-                }
-                for room_id, room in data.rooms.items()
-            },
-            1,
-        )
+        state_store.async_delay_save(lambda: _state(data), 1)
 
     for subentry in entry.subentries.values():
         if subentry.subentry_type != SUBENTRY_ROOM:
@@ -95,6 +87,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         room.snapshot = room_saved.get("snapshot")
         if back_by := room_saved.get("back_by"):
             room.back_by = dt_util.parse_datetime(back_by)
+        room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
         data.rooms[subentry.subentry_id] = room
 
     # A snapshot left behind means Home Assistant stopped mid-séance. Hand the
@@ -179,6 +172,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     return True
 
 
+def _state(data: ThermomancerData) -> dict:
+    """Everything per room that must survive a restart."""
+    return {
+        room_id: {
+            "snapshot": room.snapshot,
+            "back_by": room.back_by.isoformat() if room.back_by else None,
+            "shadow": room.shadow.as_dict(),
+        }
+        for room_id, room in data.rooms.items()
+    }
+
+
 def _summary(fit: ModelFit) -> str:
     """Plain-language result of learning after a séance."""
     if fit.status != "fitted":
@@ -215,15 +220,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
             await room.async_stop_seance("Thermomancer was reloaded or stopped")
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if data.state_store is not None:
-        await data.state_store.async_save(
-            {
-                room_id: {
-                    "snapshot": room.snapshot,
-                    "back_by": room.back_by.isoformat() if room.back_by else None,
-                }
-                for room_id, room in data.rooms.items()
-            }
-        )
+        await data.state_store.async_save(_state(data))
     if data.store is not None:
         if data.pending:
             await hass.async_add_executor_job(data.store.add, list(data.pending))
