@@ -29,7 +29,7 @@
       "step": {
         "user": {
           "title": "Kamer",
-          "description": "Thermomancer legt deze kamer elke minuut vast. Tijdens een seance neemt hij de klep over.",
+          "description": "Thermomancer legt deze kamer elke minuut vast en verwarmt hem op basis van de kamersensor, tenzij je Alleen leren kiest.",
           "data": {
             "name": "Naam",
             "temperature_sensor": "Temperatuursensor van de kamer",
@@ -49,7 +49,7 @@
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
-            "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
+            "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
@@ -59,7 +59,7 @@
         },
         "reconfigure": {
           "title": "Kamer wijzigen",
-          "description": "Thermomancer legt deze kamer elke minuut vast. Tijdens een seance neemt hij de klep over.",
+          "description": "Thermomancer legt deze kamer elke minuut vast en verwarmt hem op basis van de kamersensor, tenzij je Alleen leren kiest.",
           "data": {
             "name": "Naam",
             "temperature_sensor": "Temperatuursensor van de kamer",
@@ -79,7 +79,7 @@
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
-            "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
+            "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
