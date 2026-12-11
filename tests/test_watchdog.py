@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
@@ -13,6 +12,18 @@ from custom_components.thermomancer.room import Room
 from .test_room import setup, start, tick
 
 CLIMATE = "climate.woonkamer"
+
+
+def thermomancer_jobs(hass: HomeAssistant) -> list:
+    """Thermomancer's shutdown jobs (Home Assistant runs these before its stop event)."""
+    return [j for j in hass._shutdown_jobs if "thermomancer" in (j.job.name or "")]
+
+
+async def run_shutdown_jobs(hass: HomeAssistant) -> None:
+    """What Home Assistant does in the first stage of stopping."""
+    for job in thermomancer_jobs(hass):
+        await hass.async_run_hass_job(job.job, *job.args)
+    await hass.async_block_till_done()
 
 
 async def test_watchdog_hands_back_when_the_tick_keeps_failing(
@@ -60,8 +71,8 @@ async def test_shutdown_hands_back_heating_control(hass: HomeAssistant, freezer)
     room = entry.runtime_data.rooms[room_id]
     await tick(hass, freezer)
     assert room.control_active
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
-    await hass.async_block_till_done()
+    assert len(thermomancer_jobs(hass)) == 1
+    await run_shutdown_jobs(hass)
     assert room.snapshot is None
     assert hass.states.get("climate.trv").attributes["temperature"] == 22
     assert hass.states.get("number.valve_open").state == "25"
@@ -75,8 +86,32 @@ async def test_shutdown_ends_a_seance(hass: HomeAssistant, freezer) -> None:
     room = entry.runtime_data.rooms[room_id]
     await start(hass)
     assert room.seance_active
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
-    await hass.async_block_till_done()
+    await run_shutdown_jobs(hass)
     assert not room.seance_active
     assert room.snapshot is None
     assert hass.states.get("climate.trv").attributes["temperature"] == 22
+
+
+async def test_shutdown_gives_up_in_time_and_retries_at_start(hass: HomeAssistant, freezer) -> None:
+    """A TRV that never answers mustn't hold up Home Assistant's 20-second stage."""
+    entry, room_id, _ = await setup(hass, learn_only=False)
+    room = entry.runtime_data.rooms[room_id]
+    await tick(hass, freezer)
+    assert room.control_active
+
+    async def too_slow(self: Room) -> bool:
+        raise TimeoutError  # what asyncio.wait_for raises when the time is up
+
+    with patch.object(Room, "async_restore", too_slow):
+        await run_shutdown_jobs(hass)
+    # Not handed back: the snapshot stays, so the next start puts the TRV back.
+    assert room.snapshot is not None
+    assert room.restore_pending
+
+
+async def test_unloading_removes_the_shutdown_job(hass: HomeAssistant) -> None:
+    entry, _, _ = await setup(hass, learn_only=False)
+    assert len(thermomancer_jobs(hass)) == 1
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert thermomancer_jobs(hass) == []
