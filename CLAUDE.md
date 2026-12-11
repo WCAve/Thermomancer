@@ -48,5 +48,13 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
 ruff check . && ruff format --check . && pytest -q
 ```
 
-Update `CHANGELOG.md` under *Unreleased* for user-visible changes. Bump the version in
-`manifest.json` and `pyproject.toml` together when releasing.
+Update `CHANGELOG.md` under *Unreleased* for user-visible changes.
+
+## Releasing
+
+Releases are published by `.github/workflows/release.yml`, not by hand: this session can't
+push tags or create releases. To release, open a PR that bumps the version in
+`manifest.json` and `pyproject.toml` together and moves *Unreleased* into a
+`## [x.y.z] - date` section. Once it's merged and Tests pass on main, the workflow tags
+`vx.y.z` and publishes the release with that CHANGELOG section as its notes. Versions
+ending in `a`/`b`/`rc` plus a number become prereleases.
