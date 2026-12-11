@@ -1,0 +1,102 @@
+"""Tests for shadow scoring on the simulated house."""
+
+from __future__ import annotations
+
+from custom_components.thermomancer.model import fit_room
+from custom_components.thermomancer.shadow import ShadowScorer, ShadowStats, forecast
+
+from .test_model import simulate
+
+
+def _feed(scorer: ShadowScorer, rows, fit, known_valve: bool = True) -> int:
+    closed = 0
+    for r in rows:
+        closed += scorer.add_minute(
+            r.ts,
+            r.t_room,
+            r.t_radiator,
+            r.t_outdoor,
+            r.valve if known_valve else None,
+            r.heat_power,
+            r.window_open,
+            fit,
+        )
+    return closed
+
+
+def test_scores_full_model_with_known_valve() -> None:
+    fit = fit_room(simulate(48, seed=3))
+    scorer = ShadowScorer()
+    rows = simulate(24, seed=4)
+    closed = _feed(scorer, rows, fit)
+    assert closed == 24 * 12 - 1
+    stats = scorer.stats()
+    assert stats.scored_3h > 200
+    assert stats.rmse_3h is not None and stats.persistence_3h is not None
+    assert stats.rmse_3h < 0.3 < stats.persistence_3h
+    # Only a day scored: the gate needs a week.
+    assert not stats.passed
+
+
+def test_room_part_only_without_valve() -> None:
+    fit = fit_room(simulate(48, seed=3))
+    scorer = ShadowScorer()
+    _feed(scorer, simulate(12, seed=5), fit, known_valve=False)
+    stats = scorer.stats()
+    assert stats.scored_1h > 0
+    assert stats.rmse_1h is not None and stats.rmse_1h < 0.3
+
+
+def test_nothing_scored_without_model() -> None:
+    scorer = ShadowScorer()
+    _feed(scorer, simulate(6), None)
+    assert scorer.stats().scored_1h == 0
+    assert len(scorer.buffer) > 0
+
+
+def test_open_window_steps_are_skipped() -> None:
+    fit = fit_room(simulate(48, seed=3))
+    scorer = ShadowScorer()
+    _feed(scorer, simulate(5, seed=6, window_minutes=(0, 300)), fit)
+    assert scorer.stats().scored_1h == 0
+
+
+def test_gap_resets_buffer() -> None:
+    fit = fit_room(simulate(48, seed=3))
+    scorer = ShadowScorer()
+    rows = simulate(2, seed=7)
+    later = simulate(0.5, seed=8, start=rows[-1].ts + 3600)
+    _feed(scorer, rows + later, fit)
+    assert len(scorer.buffer) <= 6
+
+
+def test_errors_expire_and_round_trip() -> None:
+    fit = fit_room(simulate(48, seed=3))
+    scorer = ShadowScorer()
+    _feed(scorer, simulate(8, seed=9), fit)
+    n = len(scorer.errors)
+    again = ShadowScorer.from_dict(scorer.as_dict())
+    assert len(again.errors) == n
+    # Ten days later, everything has expired.
+    again._trim(scorer.errors[-1][0] + 10 * 86400)
+    assert not again.errors
+
+
+def test_gate() -> None:
+    good = ShadowStats(0.1, 0.2, 0.3, 0.8, 100, 100, 7.5)
+    assert good.passed
+    short = ShadowStats(0.1, 0.2, 0.3, 0.8, 100, 100, 3.0)
+    assert not short.passed
+    worse = ShadowStats(0.1, 0.25, 0.3, 0.2, 100, 100, 8.0)
+    assert not worse.passed
+
+
+def test_live_forecast_and_effort() -> None:
+    fit = fit_room(simulate(48, seed=3))
+    hot = forecast(fit, 18.0, 18.0, 1.0, 5.0, 0.0, 36)
+    cold = forecast(fit, 18.0, 18.0, 0.0, 5.0, 0.0, 36)
+    assert hot is not None and cold is not None and hot > 18.0 > cold
+    scorer = ShadowScorer()
+    _feed(scorer, simulate(2, seed=10), fit, known_valve=False)
+    u = scorer.heating_effort(fit)
+    assert u is not None and 0.0 <= u <= 1.0

@@ -118,6 +118,15 @@
       },
       "warmup_time": {
         "name": "Warm-up time"
+      },
+      "forecast_1h": {
+        "name": "Predicted temperature in 1 hour"
+      },
+      "forecast_3h": {
+        "name": "Predicted temperature in 3 hours"
+      },
+      "shadow_error": {
+        "name": "Shadow error"
       }
     },
     "button": {

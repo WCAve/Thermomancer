@@ -118,6 +118,15 @@
       },
       "warmup_time": {
         "name": "Opwarmtijd"
+      },
+      "forecast_1h": {
+        "name": "Verwachte temperatuur over 1 uur"
+      },
+      "forecast_3h": {
+        "name": "Verwachte temperatuur over 3 uur"
+      },
+      "shadow_error": {
+        "name": "Schaduwfout"
       }
     },
     "button": {

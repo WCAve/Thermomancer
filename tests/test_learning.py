@@ -124,3 +124,24 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     room = diag["rooms"]["Woonkamer"]
     assert room["samples"] >= 24 * 60
     assert room["model"]["status"] == "fitted"
+
+
+async def test_shadow_sensors(hass: HomeAssistant, freezer) -> None:
+    entry, room_id, _ = await setup(hass)
+    await _fill(hass, entry, room_id, 48)
+    room = entry.runtime_data.rooms[room_id]
+    await entry.runtime_data.learn(room)
+    # Two hours of ticks: steps close, forecasts appear and 1-hour scores start.
+    await tick(hass, freezer, 120)
+    assert hass.states.get("sensor.woonkamer_predicted_temperature_in_1_hour").state != "unknown"
+    assert hass.states.get("sensor.woonkamer_predicted_temperature_in_3_hours").state != "unknown"
+    shadow = hass.states.get("sensor.woonkamer_shadow_error")
+    assert shadow.attributes["scored_1h"] > 0
+    assert shadow.attributes["shadow_passed"] is False
+    assert room.shadow_passed is False
+
+    # Scores survive a reload.
+    n = len(room.shadow.errors)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(entry.runtime_data.rooms[room_id].shadow.errors) == n

@@ -41,8 +41,9 @@ from .const import (
     STALE_AFTER,
     TRV_SEANCE_SETPOINT,
 )
-from .model import ModelFit
+from .model import H1, H3, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
+from .shadow import ShadowScorer, forecast
 from .store import Sample
 
 _LOGGER = logging.getLogger(__name__)
@@ -121,6 +122,9 @@ class Room:
         self.readings: Readings | None = None
         self.seance_minutes = 0
         self.model: ModelFit | None = None
+        self.shadow = ShadowScorer()
+        self.forecast_1h: float | None = None
+        self.forecast_3h: float | None = None
         # Called after a séance ends, so the integration can learn from it.
         self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
@@ -193,6 +197,40 @@ class Room:
         """The learned lead when there is one, else the configured one."""
         return self.learned_recovery_lead or self.recovery_lead
 
+    @property
+    def shadow_passed(self) -> bool:
+        """True after a week of shadow scores within the gate."""
+        return self.shadow.stats().passed
+
+    def _shadow_minute(self, now: datetime, r: Readings) -> None:
+        """Feed the shadow scorer; on each new 5-minute step, refresh the forecast."""
+        known_valve = r.valve if self.planner is not None else None
+        closed = self.shadow.add_minute(
+            now.timestamp(),
+            r.t_room,
+            r.t_radiator,
+            r.t_outdoor,
+            known_valve,
+            r.heat_power,
+            r.window_open,
+            self.model,
+        )
+        if not closed:
+            return
+        self.save_state()
+        fit = self.model
+        if fit is None or not fit.usable or r.t_room is None or r.t_radiator is None:
+            self.forecast_1h = self.forecast_3h = None
+            return
+        u = known_valve / 100 if known_valve is not None else self.shadow.heating_effort(fit)
+        if u is None:
+            self.forecast_1h = self.forecast_3h = None
+            return
+        p_kw = (r.heat_power or 0.0) / 1000
+        args = (fit, r.t_room, r.t_radiator, u, r.t_outdoor, p_kw)
+        self.forecast_1h = forecast(*args, H1)
+        self.forecast_3h = forecast(*args, H3)
+
     # ----------------------------------------------------------------- readings
 
     def read(self, now: datetime) -> Readings:
@@ -235,6 +273,7 @@ class Room:
                 if self.planner is not None:
                     mode = f"seance_{self.planner.phase}"
                     self.seance_minutes += 1
+            self._shadow_minute(now, r)
             self._record(
                 Sample(
                     room_id=self.id,

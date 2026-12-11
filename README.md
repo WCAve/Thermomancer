@@ -66,8 +66,14 @@ The model is then tested on séance data it hasn't seen: the séance hours are c
 | **Heat loss** | Watts lost to the outside per °C of difference. Only known when a heat source with a power sensor (such as a PC plug) varied during the recordings. |
 | **Cooling time constant** | Hours for the room to cover 63% of the gap to the outdoor temperature with the heating off. |
 | **Learn now** | Refit the model straight away. |
+| **Predicted temperature in 1 hour / 3 hours** | The model's forecast from now, with the current heating effort held. |
+| **Shadow error** | How far off 3-hour predictions were over the last 7 days (attributes: 1-hour error, the "stays the same" baseline and whether the shadow check passed). |
 
 Once 3-hour predictions on unseen séances are within ±0.3 °C, and better than "stays the same", the model has passed its accuracy check. Séances then start reheating based on the model instead of the fixed 3 hours. The lead is the predicted warm-up from the bottom of the comfort band, plus 20% and 15 minutes, kept between 1 and 6 hours. You get a notification after every séance with what it learned. The diagnostics download on the integration page contains everything too.
+
+## Shadow mode
+
+Every 5 minutes, Thermomancer replays its model over the last 1 and 3 hours, using the inputs that really occurred, and compares the result with the room temperature now. When the valve position is known (during a séance, or later when Thermomancer controls the room), the whole model is tested. Otherwise the TRV moved its valve by itself, so the measured radiator temperature is fed in and only the room part is tested. A week of 3-hour errors within ±0.3 °C, better than "stays the same", passes the shadow check that comfort control waits for.
 
 ## Installation
 
@@ -93,7 +99,7 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 | 1 | Offline model fitting on recorded history | ✅ ordinary history turned out too flat to learn from, so the model learns from séances |
 | 2 | Rooms, observation store and séance mode | ✅ |
 | 3 | Learning from séances: model, validation, confidence, learned reheat time | ✅ (gate: ±0.3 °C at 3 hours on unseen séances) |
-| 4 | Shadow mode: predict and plan every minute, control nothing | ⏳ |
+| 4 | Shadow mode: predict and score every 5 minutes, control nothing | ✅ |
 | 5 | Comfort control (`climate` entity), bedroom first | ⏳ |
 | 6 | Drift alerts and Repairs issues | ⏳ |
 | 7 | Lovelace card, sidebar panel and a "stats for nerds" page | ⏳ |
