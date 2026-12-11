@@ -1,0 +1,58 @@
+name: Release
+
+# Publishes a GitHub release when main carries a version that has no release
+# yet. It runs after the Tests workflow passes on main, so bumping the version
+# in manifest.json and pyproject.toml (with a CHANGELOG section for it) and
+# merging is all a release takes. Versions with a/b/rc in them are published
+# as prereleases.
+
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish release
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Publish the release if it doesn't exist yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          version="$(python .github/scripts/release_info.py "$RUNNER_TEMP/notes.md")"
+          tag="v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists; nothing to do."
+            exit 0
+          fi
+          flags=()
+          if [[ "$version" =~ (a|b|rc)[0-9]*$ ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$tag" \
+            --target "$SHA" \
+            --title "$tag" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "${flags[@]}"
+          echo "Published $tag."
