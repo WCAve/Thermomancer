@@ -98,7 +98,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         if back_by := room_saved.get("back_by"):
             room.back_by = dt_util.parse_datetime(back_by)
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
-        room.hvac_on = bool(room_saved.get("hvac_on", True))
+        # Before 0.4, "off" meant "comfort control not switched on" and was the default;
+        # now Off holds the minimum, so older saved states start in Heat.
+        legacy = "resume_target" not in room_saved
+        room.hvac_on = True if legacy else bool(room_saved.get("hvac_on", True))
         room.resume_target = room_saved.get("resume_target")
         room.control_stopped = room_saved.get("control_stopped")
         room.learn_since = float(room_saved.get("learn_since", 0.0))
@@ -114,15 +117,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
 
     # A snapshot left behind means Home Assistant stopped mid-séance. Hand the
     # room back rather than resume experiments nobody is watching.
+    # At startup the TRV is often still offline (ZHA starts later), so a restore
+    # that can't land yet is retried every minute until it does.
     for room in data.rooms.values():
         if room.snapshot is not None:
             owner = room.owner
             _LOGGER.warning("%s: %s was interrupted, restoring the TRV", room.name, owner)
-            await room.async_restore()
+            room.restore_pending = True
+            restored = await room.async_restore()
             if owner == "seance":
                 room.notify(
                     "Séance stopped: Home Assistant restarted while it was running. "
-                    "The room is handed back; start a new séance when you like."
+                    + (
+                        "The room is handed back; start a new séance when you like."
+                        if restored
+                        else "The TRV isn't online yet; Thermomancer puts it back as soon as it is."
+                    )
                 )
     # Comfort control that was on picks up again with a fresh snapshot.
     for room in data.rooms.values():

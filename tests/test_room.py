@@ -38,6 +38,7 @@ class FakeHome:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
+        self.drop_writes = False  # simulate a device that ignores writes
         hass.states.async_set("sensor.room_temp", "20.0")
         hass.states.async_set("sensor.pc_power", "150")
         hass.states.async_set("binary_sensor.window", "off")
@@ -82,6 +83,8 @@ class FakeHome:
                 # Every test checks this: Thermomancer must never switch a TRV off.
                 raise AssertionError(f"Thermomancer switched the TRV off: {service} {data}")
             self.calls.append((domain, service, data))
+            if self.drop_writes:
+                return None
             state = self.hass.states.get(entity_id)
             attrs = dict(state.attributes) if state else {}
             if service == "set_value":

@@ -18,6 +18,8 @@ All notable changes to Thermomancer are documented here. The format follows
 - Comfort control starts as soon as it's switched on in the room's settings, with the PI controller on the room sensor. The predictive planner takes over once the model has passed a week of shadow mode. Heat is the default.
 - Control that stopped after an outside change stays stopped until you press Heat or Off.
 - Resetting a model keeps comfort control running on the PI controller.
+- Restoring a TRV now waits until the TRV and its valve entities are online and checks that the old values landed; until then the snapshot is kept and the restore retried every minute (with a notification after 15 minutes). Before, a restore during Home Assistant's startup, while ZHA was still connecting, silently did nothing and the TRV stayed at the séance setpoint.
+- A séance doesn't start while the TRV is offline or still waiting to be handed back.
 - Uses the `native_*` climate temperature properties on Home Assistant 2026.12 and newer.
 
 ## [0.3.0]

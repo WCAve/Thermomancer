@@ -316,3 +316,44 @@ async def test_reset_model(hass: HomeAssistant, freezer) -> None:
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.runtime_data.rooms[room_id].learn_since == room.learn_since
+
+
+async def test_restore_waits_for_the_trv(hass: HomeAssistant, freezer) -> None:
+    """A restore while the TRV is offline (ZHA starting up) is kept and retried."""
+    entry, room_id, home = await setup(hass)
+    room = entry.runtime_data.rooms[room_id]
+    await start(hass)
+    trv = hass.states.get("climate.trv")
+    hass.states.async_set("climate.trv", "unavailable", trv.attributes)
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert room.snapshot is not None
+    assert room.restore_pending
+    await tick(hass, freezer, 2)
+    assert room.restore_pending
+
+    hass.states.async_set("climate.trv", "heat", trv.attributes)
+    await tick(hass, freezer)
+    assert not room.restore_pending
+    assert room.snapshot is None
+    assert home.valve() == 25
+    assert hass.states.get("climate.trv").attributes["temperature"] == 22
+
+
+async def test_restore_is_verified(hass: HomeAssistant, freezer) -> None:
+    """If the valve doesn't take the old value, the snapshot is kept and retried."""
+    entry, room_id, home = await setup(hass)
+    room = entry.runtime_data.rooms[room_id]
+    await start(hass)
+    home.drop_writes = True
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert room.restore_pending
+    home.drop_writes = False
+    await tick(hass, freezer)
+    assert room.snapshot is None
+    assert home.valve() == 25

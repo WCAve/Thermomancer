@@ -74,6 +74,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # Valve readings within this many percent of what we wrote count as "ours".
 VALVE_TOLERANCE = 2.0
+# Warn the user when the TRV still isn't handed back after this many minutes of retries.
+RESTORE_WARN_AFTER = 15
 # Give the TRV this long to report a value we wrote before checking for conflicts.
 WRITE_SETTLE = timedelta(minutes=3)
 
@@ -167,6 +169,9 @@ class Room:
         self.resume_target: float | None = None
         # Set when control stopped itself (an outside change); cleared by the user.
         self.control_stopped: str | None = None
+        # A snapshot that still has to be put back (after a restart or a failed restore).
+        self.restore_pending = False
+        self._restore_failures = 0
         self.schedule = Schedule()
         self.override_target: float | None = None
         self.override_until: datetime | None = None
@@ -395,7 +400,14 @@ class Room:
                     r = replace(r, window_open=True, window_detected=True)
             self.readings = r
             mode = "observe"
-            if self.planner is not None:
+            if self.restore_pending:
+                await self._retry_restore()
+            elif self.owner is None and self.control_blocked() is None:
+                # Control that couldn't start yet (devices offline at startup).
+                await self._sync_control()
+            if self.restore_pending:
+                pass
+            elif self.planner is not None:
                 await self._run_seance(now, r)
                 if self.planner is not None:
                     mode = f"seance_{self.planner.phase}"
@@ -579,7 +591,7 @@ class Room:
     async def _sync_control(self) -> None:
         """Take the valve for control, or give it back, to match what's allowed."""
         want = self.control_blocked() is None
-        if want and self.owner is None:
+        if want and self.owner is None and not self.restore_pending and self.devices_ready():
             await self._take_over("control")
             self._pi = PIController()
             self._last_control = None
@@ -711,6 +723,13 @@ class Room:
             # The séance takes precedence; comfort control resumes when it ends.
             await self.async_restore()
             self.control_plan = None
+        if self.snapshot is not None or not self.devices_ready():
+            self.notify(
+                "Séance not started: the TRV isn't available, or hasn't been handed back "
+                "from earlier yet. Try again in a few minutes."
+            )
+            self.notify_listeners()
+            return
         await self._take_over("seance")
         self.planner = SeancePlanner(
             SeanceSettings(
@@ -730,6 +749,8 @@ class Room:
 
     async def _take_over(self, owner: str) -> None:
         """Snapshot the TRV (persisted first), then let it open fully on our valve."""
+        if self.snapshot is not None:
+            raise RuntimeError("the TRV hasn't been handed back yet")
         get = self.hass.states.get
         trv = get(self.trv)
         self.snapshot = {
@@ -757,20 +778,65 @@ class Room:
     async def _end_seance(self, reason: str, failed: bool = False) -> None:
         self.planner = None
         self.decision = None
-        await self.async_restore()
+        restored = await self.async_restore()
         verb = "stopped" if failed else "ended"
-        self.notify(f"Séance {verb}: {reason}. The TRV is back to how it was before the séance.")
+        back = (
+            "The TRV is back to how it was before the séance."
+            if restored
+            else "The TRV isn't responding yet; Thermomancer keeps trying to put it back."
+        )
+        self.notify(f"Séance {verb}: {reason}. {back}")
         if self.on_seance_end is not None:
             self.on_seance_end()
         # Hand the room back to comfort control if it was on.
         await self._sync_control()
 
-    async def async_restore(self) -> None:
-        """Put the TRV back as it was."""
+    def devices_ready(self) -> bool:
+        """True when the TRV and its valve entities are online, so writes can land."""
+        for entity_id in (self.trv, self.valve_opening, self.valve_closing):
+            if entity_id is None:
+                continue
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                return False
+        return True
+
+    def _restored(self, snap: dict[str, Any]) -> bool:
+        """Check that the TRV really is as the snapshot says."""
+        get = self.hass.states.get
+        for entity_id, key in (
+            (self.valve_opening, "valve_opening"),
+            (self.valve_closing, "valve_closing"),
+        ):
+            want = snap.get(key)
+            if entity_id is None or want is None:
+                continue
+            have = _float(get(entity_id))
+            if have is None or abs(have - want) > VALVE_TOLERANCE:
+                return False
+        trv = get(self.trv)
+        if trv is None or trv.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, "off"):
+            return False
+        if snap.get("trv_hvac_mode") != "off" and snap.get("trv_temperature") is not None:
+            have = trv.attributes.get("temperature")
+            if not isinstance(have, (int, float)) or abs(have - snap["trv_temperature"]) > 0.05:
+                return False
+        return True
+
+    async def async_restore(self) -> bool:
+        """Put the TRV back as it was. Returns False (and keeps the snapshot) if it didn't land.
+
+        A snapshot is only dropped once the TRV and valve report the old values, so a
+        restore attempted while ZHA is still starting up is retried, not lost.
+        """
         snap = self.snapshot
         self._last_written = None
         if snap is None:
-            return
+            self.restore_pending = False
+            return True
+        if not self.devices_ready():
+            self.restore_pending = True
+            return False
         try:
             if snap.get("valve_opening") is not None:
                 await self._call(
@@ -794,14 +860,34 @@ class Room:
                     {"entity_id": self.trv, "temperature": snap["trv_temperature"]},
                 )
         except Exception:
-            _LOGGER.exception("%s: restoring after the séance failed", self.name)
-            self.notify(
-                "Restoring the TRV after the séance failed. Check the radiator valve "
-                "and your thermostat by hand."
+            _LOGGER.exception("%s: restoring the TRV failed, will retry", self.name)
+            self.restore_pending = True
+            return False
+        if not self._restored(snap):
+            _LOGGER.warning(
+                "%s: the TRV doesn't report the restored values yet, will retry", self.name
             )
-            return
+            self.restore_pending = True
+            return False
         self.snapshot = None
+        self.restore_pending = False
+        self._restore_failures = 0
         self.save_state()
+        return True
+
+    async def _retry_restore(self) -> None:
+        """Once a minute until the TRV is back as it was; warn the user if it takes long."""
+        if await self.async_restore():
+            _LOGGER.info("%s: TRV handed back", self.name)
+            await self._sync_control()
+            return
+        self._restore_failures += 1
+        if self._restore_failures == RESTORE_WARN_AFTER:
+            self.notify(
+                "Thermomancer can't put the TRV back as it was: it is unavailable or doesn't "
+                "take the values. It keeps trying every minute. Check the radiator valve.",
+                topic="restore",
+            )
 
     def notify(self, message: str, topic: str = "seance") -> None:
         """Show a persistent notification; one per room and topic."""
