@@ -121,6 +121,9 @@
       }
     },
     "sensor": {
+      "valve_position": {
+        "name": "Valve position"
+      },
       "seance_phase": {
         "name": "Séance phase",
         "state": {

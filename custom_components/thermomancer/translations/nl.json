@@ -121,6 +121,9 @@
       }
     },
     "sensor": {
+      "valve_position": {
+        "name": "Klepstand"
+      },
       "seance_phase": {
         "name": "Seancefase",
         "state": {

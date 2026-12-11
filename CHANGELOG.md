@@ -6,6 +6,12 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-11
+
+### Added
+
+- A **Valve position** sensor per room: how far the valve is open while Thermomancer holds the TRV, updated as soon as the TRV reports. The TRV's opening degree no longer shows this, because Thermomancer keeps it at 100% and steers with the closing degree.
+
 ## [0.7.3] - 2026-12-11
 
 ### Changed

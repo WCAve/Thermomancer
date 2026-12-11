@@ -472,3 +472,21 @@ async def test_room_temperature_shows_at_once_and_follows_the_sensor(hass: HomeA
     hass.states.async_set("sensor.room_temp", "19.4", {"unit_of_measurement": "°C"})
     await hass.async_block_till_done()
     assert hass.states.get(CLIMATE).attributes["current_temperature"] == 19.4
+
+
+async def test_valve_position_sensor_shows_the_real_opening(hass: HomeAssistant, freezer) -> None:
+    """The opening degree stays at 100 while held; the sensor shows 100 - closing."""
+    _, _, home = await setup(hass, learn_only=False)
+    await _set_target(hass, 22.0)
+    await tick(hass, freezer)
+    sensor = "sensor.woonkamer_valve_position"
+    assert float(hass.states.get(sensor).state) == pytest.approx(home.valve())
+    # An outside write would hand the TRV back; here only the sensor's follow-up is checked.
+    hass.states.async_set("number.valve_close", "60")
+    await hass.async_block_till_done()
+    assert float(hass.states.get(sensor).state) == 40.0
+
+
+async def test_valve_position_is_unknown_while_the_trv_regulates(hass: HomeAssistant) -> None:
+    await setup(hass)  # Learn only: Thermomancer doesn't hold the TRV
+    assert hass.states.get("sensor.woonkamer_valve_position").state == "unknown"
