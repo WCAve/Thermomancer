@@ -462,3 +462,13 @@ async def test_a_trv_without_closing_degree_is_held_at_30(hass: HomeAssistant, f
     assert room.control_active
     assert float(hass.states.get("number.valve_open").state) == room.last_written
     assert hass.states.get("number.valve_close").state == "75"  # untouched
+
+
+async def test_room_temperature_shows_at_once_and_follows_the_sensor(hass: HomeAssistant) -> None:
+    """The card shouldn't wait for the first one-minute tick after a restart or reload."""
+    await setup(hass)
+    temp = float(hass.states.get("sensor.room_temp").state)
+    assert hass.states.get(CLIMATE).attributes["current_temperature"] == temp
+    hass.states.async_set("sensor.room_temp", "19.4", {"unit_of_measurement": "°C"})
+    await hass.async_block_till_done()
+    assert hass.states.get(CLIMATE).attributes["current_temperature"] == 19.4
