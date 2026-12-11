@@ -8,6 +8,15 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ### Added
 
+- Rooms, added as subentries of the Thermomancer entry: temperature sensor, TRV, valve opening and closing entities, heat sources, window sensors, comfort limits.
+- Observation store: every room is recorded once a minute to `/config/thermomancer/observations.db`.
+- Séance mode: a switch and a "back by" time per room. While you're away, Thermomancer takes over the valve, runs step experiments within the comfort limits, and reheats the room in time. It puts the TRV back exactly as it was when it's done, when you switch it off, when the room sensor goes stale, when something else moves the valve or switches the TRV off, or when Home Assistant restarts.
+- Séance phase and séance data sensors per room.
+
+## [0.0.1]
+
+### Added
+
 - Skeleton integration: installs through HACS, single config entry, loads and unloads cleanly.
 - Hassfest, HACS validation, Ruff and pytest in CI.
 - README note that this is a personal project without support.

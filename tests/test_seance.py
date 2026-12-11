@@ -1,0 +1,88 @@
+"""Tests for the séance planner (pure logic)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from custom_components.thermomancer.seance import (
+    LEVELS,
+    Phase,
+    Reason,
+    SeancePlanner,
+    SeanceSettings,
+)
+
+T0 = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)
+
+
+def planner(hours: float = 8, seed: int = 1) -> SeancePlanner:
+    return SeancePlanner(
+        SeanceSettings(
+            back_by=T0 + timedelta(hours=hours),
+            return_temperature=21.0,
+            comfort_min=17.0,
+            comfort_max=24.0,
+            recovery_lead=timedelta(hours=3),
+        ),
+        started=T0,
+        seed=seed,
+    )
+
+
+def test_experiments_vary_the_valve() -> None:
+    p = planner()
+    levels = set()
+    for minute in range(0, 5 * 60):
+        d = p.decide(T0 + timedelta(minutes=minute), room=20.0)
+        assert d.phase is Phase.EXPERIMENTING
+        assert d.reason is Reason.EXPERIMENT
+        assert d.valve in LEVELS
+        levels.add(d.valve)
+    assert len(levels) >= 3
+
+
+def test_steps_never_run_into_recovery() -> None:
+    p = planner()
+    for minute in range(0, 5 * 60):
+        p.decide(T0 + timedelta(minutes=minute), room=20.0)
+        assert p.current_step is not None
+        assert p.current_step.until <= p.recovery_start
+
+
+def test_comfort_band_overrides_experiment() -> None:
+    p = planner()
+    assert p.decide(T0, room=24.2).valve == 0
+    assert p.decide(T0, room=24.2).reason is Reason.TOO_WARM
+    assert p.decide(T0, room=16.5).valve == 100
+    assert p.decide(T0, room=16.5).reason is Reason.TOO_COLD
+
+
+def test_window_closes_valve() -> None:
+    p = planner()
+    d = p.decide(T0, room=16.0, window_open=True)
+    assert d.valve == 0
+    assert d.reason is Reason.WINDOW_OPEN
+
+
+def test_recovery_then_finish() -> None:
+    p = planner()
+    t = p.recovery_start + timedelta(minutes=1)
+    d = p.decide(t, room=19.0)
+    assert (d.phase, d.valve, d.reason) == (Phase.RECOVERING, 100, Reason.RECOVERY)
+    d = p.decide(t + timedelta(minutes=30), room=21.0)
+    assert d.phase is Phase.FINISHED
+    # Once finished, it stays finished.
+    assert p.decide(t + timedelta(minutes=31), room=18.0).phase is Phase.FINISHED
+
+
+def test_finishes_at_back_by_even_if_cold() -> None:
+    p = planner()
+    d = p.decide(T0 + timedelta(hours=8), room=18.0)
+    assert d.phase is Phase.FINISHED
+
+
+def test_warm_room_only_gets_low_steps() -> None:
+    for seed in range(20):
+        p = planner(seed=seed)
+        d = p.decide(T0, room=23.8)
+        assert d.valve <= 20

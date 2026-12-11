@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > [!WARNING]
-> **Early development. Thermomancer doesn't control anything yet.** The current version only installs and loads. Don't remove your existing thermostat setup.
+> **Early development.** Thermomancer records your rooms and runs séance experiments when you start one, but it doesn't regulate rooms on its own yet. Keep your existing thermostat.
 
 > [!NOTE]
 > **Personal project, 100% vibe-coded.** I build Thermomancer for my own home, and all of its code is written by AI with me steering. You're welcome to use it, but I don't offer support, and issues and feature requests may go unanswered. It comes with **no warranty of any kind** (see the [MIT licence](LICENSE)): you use it at your own risk, including any effect on your heating, comfort or energy bill.
@@ -34,6 +34,20 @@ Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. Th
 - **Built-in Lovelace card and sidebar panel.** These show the forecast, the learned parameters and the confidence for each room, with no separate install.
 - **Safety first.** Hard limits on temperature and valve position, and frost protection. If anything looks wrong, Thermomancer falls back to a safe state.
 
+## Séance mode
+
+Thermostats keep rooms at a steady temperature, so the history they leave behind says almost nothing about how a room heats up or cools down. A séance generates that information on purpose.
+
+1. Set **Séance back by** on the room's device to when you'll be home again.
+2. Switch **Séance** on and leave.
+3. Thermomancer takes over the TRV: it sets the TRV's own setpoint to 30 °C so the TRV doesn't close itself, and drives the valve through its opening and closing degrees. It runs a sequence of valve steps (shut, partly open, fully open) of 30 minutes to 2 hours each, never letting the room go below *Never colder than* or above *Never warmer than*. An open window closes the valve.
+4. Before you're back (3 hours by default, until it has learned the room), it opens the valve fully until the room reaches *Temperature when you're back*. Then it puts the TRV back exactly as it was.
+
+The séance stops early, and puts the TRV back, if you switch it off, the room sensor stops reporting for an hour, something else moves the valve or switches the TRV off, or Home Assistant restarts.
+
+> [!IMPORTANT]
+> Thermomancer never controls other thermostat integrations. Disable Versatile Thermostat, Better Thermostat or similar for a room before starting a séance there, or they will fight over the valve (Thermomancer then stops the séance). You get a notification every time a séance ends.
+
 ## Installation
 
 > Not useful yet. These steps are here for testing during development.
@@ -43,7 +57,8 @@ Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. Th
 1. In Home Assistant, open **HACS** → ⋮ → **Custom repositories**.
 2. Add `https://github.com/WCAve/Thermomancer` with category **Integration**.
 3. Install **Thermomancer** and restart Home Assistant.
-4. Go to **Settings → Devices & services → Add integration → Thermomancer**.
+4. Go to **Settings → Devices & services → Add integration → Thermomancer**, and optionally pick your outdoor temperature sensor.
+5. On the Thermomancer entry, choose **Add room** for each room.
 
 ### Manual
 
@@ -53,18 +68,18 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 
 | Phase | What | Status |
 |---|---|---|
-| 0 | Repository, skeleton integration, CI | ✅ in progress |
-| 1 | Offline model fitting on recorded history | ⏳ |
-| 2 | Room configuration (config subentries) and observation store | ⏳ |
+| 0 | Repository, skeleton integration, CI | ✅ |
+| 1 | Offline model fitting on recorded history | ⚠️ ordinary history is too flat to learn from; the model will learn from séance data instead |
+| 2 | Room configuration (config subentries) and observation store | ✅ |
 | 3 | Live model updates, **read-only shadow mode** | ⏳ |
 | 4 | Predictive controller in shadow mode | ⏳ |
 | 5 | Controlling real valves, one room first | ⏳ |
-| 6 | Séance (curious) mode | ⏳ |
+| 6 | Séance (curious) mode: experiments and recording | ✅ (learning from it is next) |
 | 7 | Confidence tracking and notifications | ⏳ |
 | 8 | Lovelace card and sidebar panel | ⏳ |
 | 9 | Polish, docs and a HACS default listing | ⏳ |
 
-No valve is touched until the model has proven itself in shadow mode.
+Outside a séance you started, no valve is touched until the model has proven itself in shadow mode.
 
 ## Requirements
 

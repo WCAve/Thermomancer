@@ -2,7 +2,46 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "thermomancer"
 NAME: Final = "Thermomancer"
+
+SUBENTRY_ROOM: Final = "room"
+
+# Hub options
+CONF_OUTDOOR_SENSOR: Final = "outdoor_sensor"
+
+# Room options
+CONF_NAME: Final = "name"
+CONF_TEMPERATURE_SENSOR: Final = "temperature_sensor"
+CONF_TRV: Final = "trv"
+CONF_VALVE_OPENING: Final = "valve_opening"
+CONF_VALVE_CLOSING: Final = "valve_closing"
+CONF_HEAT_SOURCES: Final = "heat_sources"
+CONF_WINDOW_SENSORS: Final = "window_sensors"
+CONF_COMFORT_MIN: Final = "comfort_min"
+CONF_COMFORT_MAX: Final = "comfort_max"
+CONF_RETURN_TEMPERATURE: Final = "return_temperature"
+CONF_RECOVERY_LEAD: Final = "recovery_lead_minutes"
+
+DEFAULT_COMFORT_MIN: Final = 17.0
+DEFAULT_COMFORT_MAX: Final = 24.0
+DEFAULT_RETURN_TEMPERATURE: Final = 21.0
+# Until the model knows how fast a room warms up, start reheating this long before "back by".
+DEFAULT_RECOVERY_LEAD: Final = 180
+
+# Absolute safety limits, never configurable past these.
+FROST_PROTECTION: Final = 12.0
+HARD_MAX_TEMPERATURE: Final = 27.0
+
+TICK_INTERVAL: Final = timedelta(minutes=1)
+# A sensor that has not reported for this long counts as stale.
+STALE_AFTER: Final = timedelta(minutes=60)
+# While the séance runs, the TRV's own setpoint is pushed here so its internal
+# regulation never closes the valve on its own.
+TRV_SEANCE_SETPOINT: Final = 30.0
+
+STORAGE_DIR: Final = "thermomancer"
+DB_FILENAME: Final = "observations.db"
