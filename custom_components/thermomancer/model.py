@@ -35,6 +35,8 @@ from typing import Any
 
 import numpy as np
 
+from .coverage import measure as measure_coverage
+
 STEP_SECONDS = 300
 DT_HOURS = STEP_SECONDS / 3600
 H1 = 12  # steps in one hour
@@ -120,6 +122,8 @@ class ModelFit:
     status: str = "no_data"  # no_data, need_data, fitted
     fitted_at: float | None = None
     default_outdoor: float | None = None
+    # Hours of known-valve data per regime (see coverage.py).
+    coverage: dict[str, float] = field(default_factory=dict)
 
     @property
     def usable(self) -> bool:
@@ -427,6 +431,7 @@ def fit_room(rows: Iterable[Row], now: float | None = None) -> ModelFit:
     result.seance_hours = round(float((known & series.in_seance).sum()) * DT_HOURS, 1)
     result.control_hours = round(float((known & ~series.in_seance).sum()) * DT_HOURS, 1)
     w = recency_weights(series, now)
+    result.coverage = measure_coverage(series.step, series.u, series.usable, DT_HOURS)
     known_out = series.t_out[~np.isnan(series.t_out)]
     result.default_outdoor = float(np.median(known_out)) if len(known_out) else None
 

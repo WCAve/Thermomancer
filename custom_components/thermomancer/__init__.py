@@ -106,6 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         room.resume_target = room_saved.get("resume_target")
         room.control_stopped = room_saved.get("control_stopped")
         room.learn_since = float(room_saved.get("learn_since", 0.0))
+        room.suggested_at = room_saved.get("suggested_at")
         if (entries := room_saved.get("schedule")) is not None:
             try:
                 room.schedule = Schedule([ScheduleEntry.from_dict(e) for e in entries])
@@ -193,7 +194,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
                 _LOGGER.exception("%s: learning failed", room.name)
                 return None
             room.model = fit
-            room.notify_listeners()
+            room.review_coverage(dt_util.now())
             _LOGGER.debug("%s: learned %s", room.name, fit.as_dict())
             return fit
 
@@ -252,6 +253,7 @@ def _state(data: ThermomancerData) -> dict:
             "resume_target": room.resume_target,
             "control_stopped": room.control_stopped,
             "learn_since": room.learn_since,
+            "suggested_at": room.suggested_at,
             "schedule": [e.as_dict() for e in room.schedule.entries],
             "override_target": room.override_target,
             "override_until": room.override_until.isoformat() if room.override_until else None,

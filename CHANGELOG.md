@@ -12,6 +12,10 @@ All notable changes to Thermomancer are documented here. The format follows
 - Recent recordings weigh more than old ones (half as much after three weeks), so the model follows the seasons.
 - The confidence sensor has new attributes `learning_hours` and `control_hours`; the panel shows both.
 
+### Added
+
+- Séance suggestions. Thermomancer tracks how much data it has of the radiator at full power, the valve shut and the valve partly open. When one falls short it says which in the panel (new *Data coverage* table) and, once a room has recorded for a day, notifies you at most once a week with what a séance would teach it. The confidence sensor has new attributes `coverage_hours` and `seance_suggestion`.
+
 ### Fixed
 
 - TRVs are now actually handed back when Home Assistant shuts down. The hand-back ran at the same moment ZHA closed the Zigbee radio, so it failed and only happened after the restart. It now runs first, before any integration stops, and gives up after 15 seconds.

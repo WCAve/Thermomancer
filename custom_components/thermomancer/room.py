@@ -63,6 +63,7 @@ from .controller import (
     plan,
     targets,
 )
+from .coverage import suggestion as coverage_suggestion
 from .health import ISSUE_DRIFT, HealthInput, evaluate
 from .model import H1, H3, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
@@ -84,6 +85,9 @@ RESTORE_TIMEOUT = 20
 SHUTDOWN_RESTORE_TIMEOUT = 15
 # Give the TRV this long to report a value we wrote before checking for conflicts.
 WRITE_SETTLE = timedelta(minutes=3)
+# Séance suggestions: only once a room has recorded this long, and at most this often.
+SUGGEST_AFTER_HOURS = 24.0
+SUGGEST_EVERY = timedelta(days=7)
 
 
 @dataclass
@@ -187,6 +191,9 @@ class Room:
         self._pi = PIController()
         self._last_control: datetime | None = None
         self._force_replan = False
+        # Séance suggestion from data coverage, and when it was last notified.
+        self.seance_suggestion: str | None = None
+        self.suggested_at: float | None = None
         # Health
         self.issues: set[str] = set()
         self._trv_missing_since: datetime | None = None
@@ -1003,6 +1010,34 @@ class Room:
                 "%s: TRV not handed back at shutdown (see above), will retry at start",
                 self.name,
             )
+
+    def review_coverage(self, now: datetime) -> None:
+        """After learning: work out the séance suggestion, and notify about it weekly.
+
+        The suggestion is always shown in the panel; the notification comes at most
+        once every SUGGEST_EVERY, not during a séance, and only after the room has
+        recorded SUGGEST_AFTER_HOURS (a brand-new room is missing everything).
+        """
+        fit = self.model
+        text = None
+        if fit is not None and fit.total_hours >= SUGGEST_AFTER_HOURS:
+            text = coverage_suggestion(self.name, fit.coverage)
+        self.seance_suggestion = text
+        if text is None:
+            self.dismiss("suggest")
+        elif not self.seance_active and (
+            self.suggested_at is None
+            or now.timestamp() - self.suggested_at >= SUGGEST_EVERY.total_seconds()
+        ):
+            self.notify(text, topic="suggest")
+            self.suggested_at = now.timestamp()
+            self.save_state()
+        self.notify_listeners()
+
+    def dismiss(self, topic: str) -> None:
+        """Remove this room's notification for a topic, if it is showing."""
+        suffix = "" if topic == "seance" else f"_{topic}"
+        persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{self.id}{suffix}")
 
     def notify(self, message: str, topic: str = "seance") -> None:
         """Show a persistent notification; one per room and topic."""
