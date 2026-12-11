@@ -19,9 +19,9 @@ from .const import (
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
     CONF_COMFORT_TEMPERATURE,
-    CONF_CONTROL_ENABLED,
     CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
+    CONF_LEARN_ONLY,
     CONF_NAME,
     CONF_OUTDOOR_SENSOR,
     CONF_RECOVERY_LEAD,
@@ -136,7 +136,7 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
                 CONF_ECO_TEMPERATURE, default=d.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)
             ): _temp(FROST_PROTECTION, HARD_MAX_TEMPERATURE),
             vol.Required(
-                CONF_CONTROL_ENABLED, default=d.get(CONF_CONTROL_ENABLED, True)
+                CONF_LEARN_ONLY, default=d.get(CONF_LEARN_ONLY, False)
             ): selector.BooleanSelector(),
         }
     )

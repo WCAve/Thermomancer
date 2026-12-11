@@ -99,7 +99,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
         "control": {
             "hvac_on": room.hvac_on,
             "active": room.control_active,
-            "enabled": room.control_enabled,
+            "learn_only": room.learn_only,
             "blocked": room.control_blocked(),
             "controller": room.controller_kind,
             "valve": room.last_written,

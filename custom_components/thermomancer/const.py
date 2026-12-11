@@ -25,7 +25,7 @@ CONF_COMFORT_MIN: Final = "comfort_min"
 CONF_COMFORT_MAX: Final = "comfort_max"
 CONF_RETURN_TEMPERATURE: Final = "return_temperature"
 CONF_RECOVERY_LEAD: Final = "recovery_lead_minutes"
-CONF_CONTROL_ENABLED: Final = "control_enabled"
+CONF_LEARN_ONLY: Final = "learn_only"
 CONF_WINDOW_DETECTION: Final = "window_detection"
 CONF_COMFORT_TEMPERATURE: Final = "comfort_temperature"
 CONF_ECO_TEMPERATURE: Final = "eco_temperature"
@@ -35,7 +35,7 @@ DEFAULT_COMFORT_MAX: Final = 24.0
 DEFAULT_RETURN_TEMPERATURE: Final = 21.0
 DEFAULT_COMFORT_TEMPERATURE: Final = 21.0
 DEFAULT_ECO_TEMPERATURE: Final = 18.0
-# Comfort control uses the predictive planner from this model confidence on.
+# Control uses the predictive planner from this model confidence on.
 PLANNER_MIN_CONFIDENCE: Final = 60
 # Plan every this many minutes.
 CONTROL_EVERY_MINUTES: Final = 5

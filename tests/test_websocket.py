@@ -32,7 +32,7 @@ async def test_rooms_and_history(
     assert room["model"]["usable"] is True
     assert set(room["model"]["confidence_parts"]) == {"accuracy", "skill", "volume"}
     assert room["samples"] >= 30 * 60
-    assert room["control"]["blocked"] == "control_not_enabled"
+    assert room["control"]["blocked"] == "learn_only"
     assert msg["result"]["database"]["bytes"] > 0
 
     await client.send_json_auto_id(

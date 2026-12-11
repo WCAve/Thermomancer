@@ -21,9 +21,9 @@ from .const import (
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
     CONF_COMFORT_TEMPERATURE,
-    CONF_CONTROL_ENABLED,
     CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
+    CONF_LEARN_ONLY,
     CONF_RECOVERY_LEAD,
     CONF_RETURN_TEMPERATURE,
     CONF_TEMPERATURE_SENSOR,
@@ -138,7 +138,7 @@ class Room:
         self.recovery_lead = timedelta(
             minutes=int(cfg.get(CONF_RECOVERY_LEAD, DEFAULT_RECOVERY_LEAD))
         )
-        self.control_enabled = bool(cfg.get(CONF_CONTROL_ENABLED, True))
+        self.learn_only = bool(cfg.get(CONF_LEARN_ONLY, False))
         self.window_detection = bool(cfg.get(CONF_WINDOW_DETECTION, True))
         self.window_detector = WindowDetector()
         self.presets = {
@@ -162,7 +162,7 @@ class Room:
         self.shadow = ShadowScorer()
         self.forecast_1h: float | None = None
         self.forecast_3h: float | None = None
-        # Comfort control
+        # Control
         # Heat follows the schedule; "off" holds the room at comfort_min. The
         # TRV itself is never switched off (Sonoff TRVZBs misbehave after that).
         self.hvac_on = True
@@ -225,13 +225,13 @@ class Room:
 
     @property
     def control_active(self) -> bool:
-        """True while comfort control drives the valve."""
+        """True while Thermomancer heats the room (drives the valve)."""
         return self.owner == "control"
 
     def control_blocked(self) -> str | None:
-        """Why comfort control can't run now, or None."""
-        if not self.control_enabled:
-            return "control_not_enabled"
+        """Why Thermomancer can't heat the room now, or None."""
+        if self.learn_only:
+            return "learn_only"
         if self.control_stopped is not None:
             return "control_stopped"
         if self.planner is not None:
@@ -523,12 +523,12 @@ class Room:
     # ------------------------------------------------------------------ control
 
     async def _run_control(self, now: datetime, r: Readings) -> None:
-        """One minute of comfort control: safety every minute, a new plan every 5."""
+        """One minute of control: safety every minute, a new plan every 5."""
         if (conflict := self._conflict(now, r)) is not None:
             await self.async_stop_control(conflict)
             return
         if (blocked := self.control_blocked()) is not None and blocked != "seance_running":
-            await self.async_stop_control(f"comfort control is no longer allowed ({blocked})")
+            await self.async_stop_control(f"heating is no longer allowed ({blocked})")
             return
         safety = SafetyInput(
             t_room=r.t_room,
@@ -594,8 +594,8 @@ class Room:
         Off remembers the target, and Heat brings it back. Either one also restarts
         control that stopped itself after an outside change.
         """
-        # Without comfort control the mode is only remembered: the room heats once
-        # the option is switched on.
+        # In Learn only the mode is only remembered: the room heats once Learn only
+        # is switched off.
         async with self._busy:
             if not on and self.hvac_on:
                 self.resume_target = self.current_target
@@ -619,13 +619,13 @@ class Room:
             self._pi = PIController()
             self._last_control = None
             self.control_plan = None
-            _LOGGER.info("%s: comfort control started", self.name)
+            _LOGGER.info("%s: heating control started", self.name)
         elif not want and self.control_active:
             await self.async_restore()
             self.control_plan = None
             self.controller_kind = None
             self.safety_rule = None
-            _LOGGER.info("%s: comfort control handed back", self.name)
+            _LOGGER.info("%s: heating control handed back", self.name)
 
     async def async_reset_model(self, now: datetime) -> None:
         """Forget the model and its shadow scores; learn only from data recorded from now on.
@@ -647,18 +647,19 @@ class Room:
         _LOGGER.info("%s: model reset, learning from %s on", self.name, now.isoformat())
 
     async def async_stop_control(self, reason: str) -> None:
-        """Stop comfort control because something went wrong; the user must start it again."""
+        """Stop heating the room because something went wrong; the user must start it again."""
         self.control_stopped = reason
         await self._sync_control()
         self.save_state()
         self.notify(
-            f"Comfort control stopped: {reason}. The TRV is back to how it was before. "
+            f"Thermomancer stopped heating {self.name}: {reason}. "
+            "The TRV is back to how it was before. "
             "Press Heat or Off on the room's thermostat to start it again.",
             topic="control",
         )
 
     async def async_resume_after_start(self) -> None:
-        """At startup, pick comfort control up again if it was on."""
+        """At startup, pick heating control up again."""
         async with self._busy:
             if self.control_blocked() is None:
                 await self._sync_control()
@@ -743,7 +744,7 @@ class Room:
             return
         assert self.back_by is not None
         if self.control_active:
-            # The séance takes precedence; comfort control resumes when it ends.
+            # The séance takes precedence; heating control resumes when it ends.
             await self.async_restore()
             self.control_plan = None
         if self.snapshot is not None or not self.devices_ready():
@@ -811,7 +812,7 @@ class Room:
         self.notify(f"Séance {verb}: {reason}. {back}")
         if self.on_seance_end is not None:
             self.on_seance_end()
-        # Hand the room back to comfort control if it was on.
+        # Hand the room back to heating control.
         await self._sync_control()
 
     def devices_ready(self) -> bool:

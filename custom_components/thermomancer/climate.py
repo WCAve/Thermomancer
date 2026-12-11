@@ -1,4 +1,4 @@
-"""Comfort control: one thermostat per room."""
+"""The room thermostat: one per room."""
 
 from __future__ import annotations
 
@@ -164,11 +164,11 @@ class RoomThermostat(RoomEntity, ClimateEntity):
             ) from err
 
     async def async_turn_on(self) -> None:
-        """Comfort control on."""
+        """Heat."""
         await self.async_set_hvac_mode(HVACMode.HEAT)
 
     async def async_turn_off(self) -> None:
-        """Comfort control off."""
+        """Off: hold the minimum."""
         await self.async_set_hvac_mode(HVACMode.OFF)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
@@ -184,7 +184,7 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         room = self.room
         if not room.hvac_on:
             room.resume_target = None
-            if room.control_enabled:
+            if not room.learn_only:
                 await self.async_set_hvac_mode(HVACMode.HEAT)
             else:
                 room.hvac_on = True

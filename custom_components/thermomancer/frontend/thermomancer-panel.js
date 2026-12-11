@@ -13,8 +13,8 @@ const RANGES = [
 const MODE_NAMES = {
   seance_experimenting: "Séance: experimenting",
   seance_recovering: "Séance: reheating",
-  control_planner: "Comfort control (plan)",
-  control_pi: "Comfort control (PI)",
+  control_planner: "Heating (plan)",
+  control_pi: "Heating (PI)",
 };
 
 const COEFFICIENTS = {
@@ -28,7 +28,7 @@ const COEFFICIENTS = {
 };
 
 const BLOCKED = {
-  control_not_enabled: "the room's Comfort control option is off",
+  learn_only: "the room is set to Learn only",
   control_stopped: "it stopped after an outside change (press Heat or Off to restart)",
   seance_running: "a séance is running",
 };
@@ -206,7 +206,7 @@ class ThermomancerPanel extends HTMLElement {
     let control;
     if (c.active) control = `on, ${c.controller === "planner" ? "predictive plan" : "PI fallback"}, valve ${fmt(c.valve, 0, "%")}`;
     else if (c.hvac_on) control = `waiting: ${BLOCKED[c.blocked] || c.blocked}`;
-    else control = c.enabled ? "off (set the thermostat to Heat)" : `off: ${BLOCKED[c.blocked] || "switched off"}`;
+    else control = `not heating: ${BLOCKED[c.blocked] || "waiting for the TRV"}`;
     return `<section><h2>${esc(room.name)} now</h2>${table([
       ["Room", fmt(r.room, 2, " °C") + (r.room_stale ? " <small>(stale)</small>" : "")],
       ["Radiator (TRV)", fmt(r.radiator, 1, " °C")],
@@ -215,7 +215,7 @@ class ThermomancerPanel extends HTMLElement {
       ["Other heat", fmt(r.power, 0, " W")],
       ["Window", r.window_detected ? "open <small>(detected from the temperature drop)</small>" : r.window_open ? "open" : "closed"],
       ["Target", `${fmt(c.target, 1, " °C")} <small>${esc(c.preset || (c.override_until ? `manual until ${ago(c.override_until)}` : ""))}</small>`],
-      ["Comfort control", esc(control) + (c.safety_rule ? ` <small>(safety: ${esc(c.safety_rule)})</small>` : "")],
+      ["Heating", esc(control) + (c.safety_rule ? ` <small>(safety: ${esc(c.safety_rule)})</small>` : "")],
       ["Séance", s.phase === "off" ? "off" : `${esc(s.phase)}, back by ${ago(s.back_by)}, reheat from ${ago(s.recovery_starts)}`],
       ["Issues", room.issues.length ? `<span class="issues">${room.issues.map(esc).join(", ")}</span>` : "none"],
     ])}</section>`;
@@ -257,7 +257,7 @@ class ThermomancerPanel extends HTMLElement {
         })
       : "";
     return `<section class="wide"><h2>Live telemetry</h2>${temps}${power}
-      <small>Shaded: séances (purple, orange while reheating), comfort control (green), missing data (red). One point per ${hist.bucket / 60} min.</small></section>`;
+      <small>Shaded: séances (purple, orange while reheating), heating control (green), missing data (red). One point per ${hist.bucket / 60} min.</small></section>`;
   }
 
   _seances(room, hist) {
@@ -364,7 +364,7 @@ class ThermomancerPanel extends HTMLElement {
     }
     const sched = c.schedule.map((e) => [esc(e.time), `${esc(e.preset)} <small>${esc(e.days.length === 7 ? "every day" : e.days.join(", "))}</small>`]);
     return `<section class="wide"><h2>Controller internals</h2>
-      ${svg || `<p class="empty">No plan: ${c.active ? "the PI fallback is in charge (model confidence below 60%)" : "comfort control isn't running"}.</p>`}
+      ${svg || `<p class="empty">No plan: ${c.active ? "the PI fallback is in charge (model confidence below 60%)" : "Thermomancer isn't heating the room"}.</p>`}
       ${table([
         ["Controller", esc(c.controller || "–")],
         ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],

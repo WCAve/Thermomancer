@@ -17,7 +17,7 @@ const DEFAULTS = { ring_step: 0.5, button_step: 0.5, show_presets: true, ring_wi
 const SEANCE_COLOR = "#e600ff";
 const PRESET_NAMES = { comfort: "Comfort", eco: "Eco", away: "Away" };
 const BLOCKED = {
-  control_not_enabled: "Comfort control is off in the room's settings",
+  learn_only: "Learn only: Thermomancer is learning, not heating",
   control_stopped: "Stopped after an outside change: press Heat or Off",
 };
 

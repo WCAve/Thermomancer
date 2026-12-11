@@ -16,7 +16,7 @@ from custom_components.thermomancer.const import DOMAIN, NAME, SUBENTRY_ROOM
 
 ROOM_DATA = {
     "name": "Woonkamer",
-    "control_enabled": False,
+    "learn_only": True,
     "temperature_sensor": "sensor.room_temp",
     "trv": "climate.trv",
     "valve_opening": "number.valve_open",

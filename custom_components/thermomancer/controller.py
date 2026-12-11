@@ -1,4 +1,4 @@
-"""Comfort control: schedule, predictive planner, PI fallback and safety. No HA imports.
+"""Heating control: schedule, predictive planner, PI fallback and safety. No HA imports.
 
 The planner (model predictive control) looks 6 hours ahead in 5-minute steps. The
 valve is held for 30-minute blocks at one of a few levels; coordinate descent picks
