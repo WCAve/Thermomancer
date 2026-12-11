@@ -17,6 +17,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   option *Learn only* (`learn_only`) switches it off. It starts with the PI controller; the predictive
   planner is only used once the model has passed a week of shadow mode. The thermostat's
   Off holds `comfort_min`. A séance takes precedence over heating control.
+- A watchdog on its own timer hands a TRV back when a room's tick hasn't completed for 10
+  minutes, without waiting for the room's lock. Don't route it through the tick.
 - Never send `hvac_mode: off` (or `turn_off`) to a TRV, anywhere: Sonoff TRVZBs then
   ignore valve writes and may heat by themselves. `Room._call` turns such calls into the
   TRV's lowest setpoint, and the test FakeHome fails any test that tries.
