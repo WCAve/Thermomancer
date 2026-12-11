@@ -391,8 +391,8 @@ async def test_heating_control_minutes_are_learning_data(hass: HomeAssistant, fr
     entry, room_id, home = await setup(hass, learn_only=False)
     room = entry.runtime_data.rooms[room_id]
     await _set_target(hass, 24.0)
-    for _ in range(6):
-        await tick(hass, freezer)
+    # Eleven minutes always close at least one full 5-minute step, wherever we start.
+    await tick(hass, freezer, 11)
     assert room.control_active
     steps = [s for s in room.shadow.buffer if s.u is not None]
     assert steps, "shadow scoring should see the valve heating control wrote"
