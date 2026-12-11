@@ -47,7 +47,11 @@ function fmtTemp(v) {
 }
 
 function clock(iso) {
-  return iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  if (!iso) return "";
+  const d = new Date(iso);
+  const opts = { hour: "2-digit", minute: "2-digit" };
+  if (d.toDateString() !== new Date().toDateString()) opts.weekday = "short";
+  return d.toLocaleString([], opts);
 }
 
 class ThermomancerThermostatCard extends HTMLElement {
@@ -243,7 +247,7 @@ class ThermomancerThermostatCard extends HTMLElement {
         .target sup { font-size: 22px; margin-left: 2px; vertical-align: super; }
         .room { font-size: 14px; color: var(--secondary-text-color); }
         .badge { margin-top: 6px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; color: #fff; background: ${SEANCE_COLOR}; display: none; }
-        .seance .badge { display: inline-block; }
+        .seance .badge, .planned .badge { display: inline-block; }
         .steppers { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 72px; }
         button { font: inherit; color: var(--primary-text-color); background: none; border: 1px solid var(--divider-color); border-radius: 50%; width: 44px; height: 44px; font-size: 22px; line-height: 1; cursor: pointer; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; }
         button:disabled { opacity: 0.35; cursor: not-allowed; }
@@ -331,7 +335,9 @@ class ThermomancerThermostatCard extends HTMLElement {
         ? "var(--state-climate-off-color, #8a8a8a)"
         : "var(--state-climate-heat-color, #ff8100)";
     this._root.style.setProperty("--ring", color);
+    const planned = !seance && Boolean(a.seance_planned_start);
     this._root.classList.toggle("seance", seance);
+    this._root.classList.toggle("planned", planned);
     this._root.classList.toggle("locked", this._locked());
 
     $(".name").textContent = cfg.name || a.friendly_name || cfg.entity;
@@ -352,7 +358,11 @@ class ThermomancerThermostatCard extends HTMLElement {
     $(".target").innerHTML = `${esc(fmtTemp(target))}<sup>°C</sup>`;
     $(".room").textContent = Number.isFinite(now) ? `Room ${fmtTemp(now)} °C` : "";
     const phase = a.seance_phase === "recovering" ? "reheating" : "running";
-    $(".badge").textContent = seance ? `Séance ${phase} · until ${clock(a.seance_until)}` : "";
+    $(".badge").textContent = seance
+      ? `Séance ${phase} · until ${clock(a.seance_until)}`
+      : planned
+        ? `Séance planned · ${clock(a.seance_planned_start)}–${clock(a.seance_until)}`
+        : "";
 
     const locked = this._locked();
     const [min, max] = this._range();

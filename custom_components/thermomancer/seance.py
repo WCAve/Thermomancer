@@ -9,7 +9,10 @@ A séance has three phases:
 * ``experimenting``: a sequence of valve steps (closed, partly open, fully
   open) with varied durations. Step changes are what make a room's thermal
   behaviour identifiable; the steady closed-loop data a normal thermostat
-  produces is not.
+  produces is not. Steps are random, but lean towards what the model still
+  lacks: given the hours short per kind of data (valve shut, partly open, full
+  heat), most steps go to the kind that is furthest behind, long enough to
+  count, until the séance has made up the shortfall.
 * ``recovering``: from ``back_by - recovery_lead`` the valve opens fully until
   the room reaches the return temperature.
 * ``finished``: the planner hands the room back.
@@ -30,6 +33,20 @@ from enum import StrEnum
 LEVELS: tuple[int, ...] = (0, 10, 20, 35, 60, 100)
 MIN_STEP = timedelta(minutes=30)
 MAX_STEP = timedelta(minutes=120)
+# A step aimed at missing data lasts at least this long: data coverage only counts
+# stretches of 30 minutes, and the radiator takes a while to settle after a change.
+MIN_TARGET_STEP = timedelta(minutes=45)
+# How often a step goes to missing data rather than anywhere.
+TARGET_SHARE = 0.75
+# Which kind of data each level produces (the coverage regimes).
+LEVEL_REGIME: dict[int, str] = {
+    0: "valve_closed",
+    10: "part_open",
+    20: "part_open",
+    35: "part_open",
+    60: "part_open",
+    100: "full_heat",
+}
 
 
 class Phase(StrEnum):
@@ -60,6 +77,9 @@ class SeanceSettings:
     comfort_min: float
     comfort_max: float
     recovery_lead: timedelta
+    # Hours of data still missing per coverage regime ("valve_closed", ...). Empty: no
+    # preference, every level equally likely.
+    shortfall: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -77,6 +97,7 @@ class Step:
 
     level: int
     until: datetime
+    target: str | None = None  # the coverage regime this step fills, if aimed
 
 
 @dataclass
@@ -89,10 +110,17 @@ class SeancePlanner:
     _rng: random.Random = field(init=False, repr=False)
     _step: Step | None = field(default=None, init=False)
     _phase: Phase = field(default=Phase.EXPERIMENTING, init=False)
+    _remaining: dict[str, float] = field(init=False)
 
     def __post_init__(self) -> None:
-        """Set up the random source."""
+        """Set up the random source and what is still missing."""
         self._rng = random.Random(self.seed)
+        self._remaining = {k: v for k, v in self.settings.shortfall.items() if v > 0}
+
+    @property
+    def remaining(self) -> dict[str, float]:
+        """Hours still missing per regime, less what this séance has collected."""
+        return {k: round(v, 2) for k, v in self._remaining.items() if v > 0}
 
     @property
     def phase(self) -> Phase:
@@ -112,22 +140,39 @@ class SeancePlanner:
     def _next_step(self, now: datetime, room: float) -> Step:
         previous = self._step.level if self._step else None
         choices = [level for level in LEVELS if level != previous]
-        # Favour big jumps: they carry the most information.
-        if previous is not None:
-            far = [level for level in choices if abs(level - previous) >= 35]
-            if far and self._rng.random() < 0.7:
-                choices = far
         # Don't plan heating steps when already warm, or closed steps when cold.
         if room >= self.settings.comfort_max - 0.5:
             choices = [level for level in choices if level <= 20] or [0]
         elif room <= self.settings.comfort_min + 0.5:
             choices = [level for level in choices if level >= 35] or [100]
+        # Most steps go to data the model still lacks ...
+        target = self._pick_target(choices)
+        if target is not None:
+            choices = [level for level in choices if LEVEL_REGIME[level] == target]
+        # ... and big jumps are favoured: they carry the most information.
+        if previous is not None:
+            far = [level for level in choices if abs(level - previous) >= 35]
+            if far and self._rng.random() < 0.7:
+                choices = far
         level = self._rng.choice(choices)
+        shortest = MIN_TARGET_STEP if target is not None else MIN_STEP
         minutes = self._rng.randint(
-            int(MIN_STEP.total_seconds() // 60), int(MAX_STEP.total_seconds() // 60)
+            int(shortest.total_seconds() // 60), int(MAX_STEP.total_seconds() // 60)
         )
         until = min(now + timedelta(minutes=minutes), self.recovery_start)
-        return Step(level=level, until=until)
+        return Step(level=level, until=until, target=target)
+
+    def _pick_target(self, choices: list[int]) -> str | None:
+        """Most of the time, a regime that is still short, weighted by how short."""
+        open_regimes = {
+            k: v
+            for k, v in self._remaining.items()
+            if v > 0 and any(LEVEL_REGIME[level] == k for level in choices)
+        }
+        if not open_regimes or self._rng.random() >= TARGET_SHARE:
+            return None
+        keys = sorted(open_regimes)
+        return self._rng.choices(keys, weights=[open_regimes[k] for k in keys])[0]
 
     def decide(self, now: datetime, room: float, window_open: bool = False) -> Decision:
         """Return the valve position for this minute."""
@@ -160,4 +205,7 @@ class SeancePlanner:
             return Decision(self._phase, 0, Reason.TOO_WARM)
         if room <= s.comfort_min:
             return Decision(self._phase, 100, Reason.TOO_COLD)
+        regime = LEVEL_REGIME[self._step.level]
+        if regime in self._remaining:
+            self._remaining[regime] -= 1 / 60  # decide() runs once a minute
         return Decision(self._phase, self._step.level, Reason.EXPERIMENT)

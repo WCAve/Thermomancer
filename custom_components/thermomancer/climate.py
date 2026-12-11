@@ -26,7 +26,11 @@ from .entity import RoomEntity
 
 SERVICE_SET_SCHEDULE = "set_schedule"
 SERVICE_RESET_MODEL = "reset_model"
+SERVICE_PLAN_SEANCE = "plan_seance"
+SERVICE_CANCEL_SEANCE = "cancel_seance"
 ATTR_SCHEDULE = "schedule"
+ATTR_START = "start"
+ATTR_END = "end"
 
 
 async def async_setup_entry(
@@ -45,6 +49,12 @@ async def async_setup_entry(
         "async_set_schedule",
     )
     platform.async_register_entity_service(SERVICE_RESET_MODEL, None, "async_reset_model")
+    platform.async_register_entity_service(
+        SERVICE_PLAN_SEANCE,
+        {vol.Optional(ATTR_START): cv.datetime, vol.Required(ATTR_END): cv.datetime},
+        "async_plan_seance",
+    )
+    platform.async_register_entity_service(SERVICE_CANCEL_SEANCE, None, "async_cancel_seance")
 
 
 # Home Assistant 2026.12 renamed the temperature properties to native_*; support both.
@@ -138,7 +148,10 @@ class RoomThermostat(RoomEntity, ClimateEntity):
             "seance_active": room.seance_active,
             "seance_phase": decision.phase.value if room.seance_active and decision else None,
             "seance_until": room.back_by.isoformat()
-            if room.seance_active and room.back_by
+            if (room.seance_active or room.seance_planned) and room.back_by
+            else None,
+            "seance_planned_start": room.seance_start.isoformat()
+            if room.seance_planned and room.seance_start
             else None,
             "resume_target": room.resume_target,
             "control_stopped": room.control_stopped,
@@ -208,6 +221,29 @@ class RoomThermostat(RoomEntity, ClimateEntity):
             )
         self.room.set_schedule(Schedule(entries))
 
+    async def async_plan_seance(self, end: Any, start: Any = None) -> None:
+        """Plan a séance: from `start` (now when left out) until the room is back by `end`."""
+        start_at = _local(start) if start is not None else dt_util.now()
+        problem = await self.room.async_plan_seance(start_at, _local(end))
+        if problem is not None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="seance_not_planned",
+                translation_placeholders={"error": problem},
+            )
+
+    async def async_cancel_seance(self) -> None:
+        """Cancel a planned séance, or stop the running one."""
+        if not self.room.cancel_planned_seance() and self.room.seance_active:
+            await self.room.async_stop_seance()
+
     async def async_reset_model(self) -> None:
         """Forget the learned model; learn again from new data only."""
         await self.room.async_reset_model(dt_util.now())
+
+
+def _local(value: Any) -> Any:
+    """A naive time from a service call is Home Assistant's local time."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=dt_util.get_default_time_zone())
+    return dt_util.as_local(value)

@@ -114,6 +114,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         room.snapshot = room_saved.get("snapshot")
         if back_by := room_saved.get("back_by"):
             room.back_by = dt_util.parse_datetime(back_by)
+        if seance_start := room_saved.get("seance_start"):
+            room.seance_start = dt_util.parse_datetime(seance_start)
+        room.seance_planned = bool(room_saved.get("seance_planned", False))
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
         # Before 0.3, "off" meant "control not switched on" and was the default;
         # now Off holds the minimum, so older saved states start in Heat.
@@ -294,6 +297,8 @@ def _state(data: ThermomancerData) -> dict:
         room_id: {
             "snapshot": room.snapshot,
             "back_by": room.back_by.isoformat() if room.back_by else None,
+            "seance_start": room.seance_start.isoformat() if room.seance_start else None,
+            "seance_planned": room.seance_planned,
             "shadow": room.shadow.as_dict(),
             "hvac_on": room.hvac_on,
             "resume_target": room.resume_target,

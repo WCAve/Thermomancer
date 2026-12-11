@@ -112,7 +112,7 @@ def suggestion(room: str, coverage: dict[str, float]) -> str | None:
     seen = "; ".join(parts)
     return (
         f"Thermomancer hasn't seen enough of {room} with {seen}. "
-        f"A séance would teach it {first.why}. Start one when you're out for a few "
-        f"hours, with the room's Séance switch; it brings the room back to temperature "
-        f"by the time you set."
+        f"A séance would teach it {first.why}. Plan one for when you're out for a few "
+        f"hours, in the Séance planner on the Thermomancer panel; it aims at exactly this "
+        f"and brings the room back to temperature by the time you set."
     )

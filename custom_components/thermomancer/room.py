@@ -66,6 +66,7 @@ from .controller import (
     plan,
     targets,
 )
+from .coverage import REGIMES
 from .coverage import suggestion as coverage_suggestion
 from .health import (
     ISSUE_DRIFT,
@@ -180,6 +181,9 @@ class Room:
         self.save_state = save_state
 
         self.back_by: datetime | None = None
+        # A planned séance: it starts by itself at seance_start while seance_planned.
+        self.seance_start: datetime | None = None
+        self.seance_planned = False
         self.planner: SeancePlanner | None = None
         self.decision: Decision | None = None
         self.snapshot: dict[str, Any] | None = None
@@ -343,7 +347,7 @@ class Room:
     def phase(self) -> str:
         """Phase for the status sensor."""
         if self.planner is None:
-            return "off"
+            return "scheduled" if self.seance_planned else "off"
         return str(self.planner.phase)
 
     # ----------------------------------------------------------------- learning
@@ -482,6 +486,13 @@ class Room:
     async def async_tick(self, now: datetime) -> None:
         """Called every minute."""
         if self._busy.locked() or self._stopping:
+            return
+        if self.seance_due(now):
+            # The séance you planned: start it (that runs this minute's tick too).
+            self.seance_planned = False
+            self.save_state()
+            _LOGGER.info("%s: starting the planned séance", self.name)
+            await self.async_start_seance()
             return
         async with self._busy:
             r = self.read(now)
@@ -919,18 +930,80 @@ class Room:
         self.write_failures = 0
         self.write_error = None
 
-    def can_start(self, now: datetime) -> str | None:
-        """Return why a séance can't start, or None if it can."""
+    def can_start(self, now: datetime, start: datetime | None = None) -> str | None:
+        """Return why a séance can't start (at `start`, default now), or None if it can."""
         if self.back_by is None:
             return "set 'Séance back by' first"
+        begin = max(now, start) if start is not None else now
         lead = self.effective_recovery_lead
-        if self.back_by - lead < now + timedelta(minutes=30):
+        if self.back_by - lead < begin + timedelta(minutes=30):
             hours = lead.total_seconds() / 3600
             return (
                 f"'back by' is too soon: it must leave at least 30 minutes of experiments "
                 f"plus {hours:g} hours to reheat"
             )
         return None
+
+    def seance_due(self, now: datetime) -> bool:
+        """True when a planned séance should start now."""
+        return (
+            self.seance_planned
+            and self.planner is None
+            and self.seance_start is not None
+            and now >= self.seance_start
+        )
+
+    async def async_plan_seance(
+        self, start: datetime | None = None, back_by: datetime | None = None
+    ) -> str | None:
+        """Start a séance at `start` (now if it's unset or past), back by `back_by`.
+
+        Returns why it can't be planned, or None. A start in the future arms the
+        séance: it starts by itself then, even after a restart.
+        """
+        if self.planner is not None:
+            return "a séance is already running"
+        if back_by is not None:
+            self.back_by = dt_util.as_local(back_by)
+        if start is not None:
+            self.seance_start = dt_util.as_local(start)
+        now = dt_util.now()
+        if self.seance_start is None or self.seance_start <= now:
+            self.seance_planned = False
+            if (problem := self.can_start(now)) is not None:
+                self.notify_listeners()
+                return problem
+            await self.async_start_seance()
+            return None
+        if self.back_by is not None and self.back_by <= self.seance_start:
+            return "'back by' must be after the start"
+        if (problem := self.can_start(now, self.seance_start)) is not None:
+            return problem
+        self.seance_planned = True
+        self.save_state()
+        _LOGGER.info(
+            "%s: séance planned from %s, back by %s",
+            self.name,
+            self.seance_start.isoformat(),
+            self.back_by.isoformat() if self.back_by else None,
+        )
+        self.notify_listeners()
+        return None
+
+    def cancel_planned_seance(self) -> bool:
+        """Forget a planned séance that hasn't started. Returns whether there was one."""
+        if not self.seance_planned:
+            return False
+        self.seance_planned = False
+        self.save_state()
+        _LOGGER.info("%s: planned séance cancelled", self.name)
+        self.notify_listeners()
+        return True
+
+    def _shortfall(self) -> dict[str, float]:
+        """Hours missing per kind of data, for the séance to aim at."""
+        coverage = self.model.coverage if self.model is not None else {}
+        return {r.key: max(0.0, r.needed_hours - coverage.get(r.key, 0.0)) for r in REGIMES}
 
     async def async_start_seance(self) -> None:
         """Take over the valve and start experimenting."""
@@ -967,6 +1040,7 @@ class Room:
                 comfort_min=self.comfort_min,
                 comfort_max=self.comfort_max,
                 recovery_lead=self.effective_recovery_lead,
+                shortfall=self._shortfall(),
             ),
             started=now,
         )

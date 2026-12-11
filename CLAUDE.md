@@ -9,7 +9,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   notifications. Never require the user to create automations or helpers.
 - Safety beats cleverness. Any code path that writes to a valve needs hard limits, frost
   protection and a fallback when inputs are stale or unavailable.
-- Valves are only written by a séance the user started (within the comfort band) or by
+- Valves are only written by a séance the user started or planned (within the comfort band) or by
   heating control, which runs unless the room is set to Learn only. Both produce learning
   data: the model trusts the valve position whenever Thermomancer holds it. Either way a snapshot is persisted first and
   restored on stop, unload, restart, stale sensors (séance) or any outside change to the
@@ -32,7 +32,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
 ## Layout
 
 - `custom_components/thermomancer/`: the integration
-  - `seance.py`: experiment planner, pure Python (no HA imports), unit-tested
+  - `seance.py`: experiment planner (random steps aimed at the coverage shortfall), pure Python (no HA imports), unit-tested
   - `room.py`: per-room runtime: readings, recording, séance takeover and restore
   - `store.py`: SQLite observation store (`/config/thermomancer/observations.db`), nightly pruning, moves a corrupt file aside
   - `model.py`: room model fit, validation and prediction, numpy only (no HA imports), unit-tested

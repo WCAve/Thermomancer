@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 from custom_components.thermomancer.seance import (
+    LEVEL_REGIME,
     LEVELS,
     Phase,
     Reason,
@@ -15,7 +17,9 @@ from custom_components.thermomancer.seance import (
 T0 = datetime(2026, 12, 12, 8, 0, tzinfo=UTC)
 
 
-def planner(hours: float = 8, seed: int = 1) -> SeancePlanner:
+def planner(
+    hours: float = 8, seed: int = 1, shortfall: dict[str, float] | None = None
+) -> SeancePlanner:
     return SeancePlanner(
         SeanceSettings(
             back_by=T0 + timedelta(hours=hours),
@@ -23,6 +27,7 @@ def planner(hours: float = 8, seed: int = 1) -> SeancePlanner:
             comfort_min=17.0,
             comfort_max=24.0,
             recovery_lead=timedelta(hours=3),
+            shortfall=shortfall or {},
         ),
         started=T0,
         seed=seed,
@@ -86,3 +91,61 @@ def test_warm_room_only_gets_low_steps() -> None:
         p = planner(seed=seed)
         d = p.decide(T0, room=23.8)
         assert d.valve <= 20
+
+
+def _minutes_per_regime(p: SeancePlanner, minutes: int) -> Counter:
+    spent: Counter = Counter()
+    for minute in range(minutes):
+        d = p.decide(T0 + timedelta(minutes=minute), room=20.0)
+        if d.reason is Reason.EXPERIMENT:
+            spent[LEVEL_REGIME[d.valve]] += 1
+    return spent
+
+
+def test_steps_go_to_missing_data() -> None:
+    """Over many séances, a regime that's short gets most of the experiment time."""
+    targeted: Counter = Counter()
+    plain: Counter = Counter()
+    for seed in range(40):
+        targeted += _minutes_per_regime(
+            planner(hours=12, seed=seed, shortfall={"valve_closed": 6.0}), 9 * 60
+        )
+        plain += _minutes_per_regime(planner(hours=12, seed=seed), 9 * 60)
+    share = targeted["valve_closed"] / sum(targeted.values())
+    assert share > 0.5
+    assert share > 2 * plain["valve_closed"] / sum(plain.values())
+
+
+def test_targeting_stops_once_made_up() -> None:
+    p = planner(hours=12, seed=3, shortfall={"valve_closed": 1.0})
+    _minutes_per_regime(p, 9 * 60)
+    assert "valve_closed" not in p.remaining
+
+
+def test_aimed_steps_last_long_enough_to_count() -> None:
+    """Every aimed step not cut short by the reheat lasts at least 45 minutes."""
+    for seed in range(20):
+        p = planner(hours=12, seed=seed, shortfall={"valve_closed": 6.0, "full_heat": 4.0})
+        starts: dict[int, datetime] = {}
+        for minute in range(9 * 60):
+            now = T0 + timedelta(minutes=minute)
+            p.decide(now, room=20.0)
+            step = p.current_step
+            starts.setdefault(id(step), now)
+            if step.target is not None and step.until < p.recovery_start:
+                assert step.until - starts[id(step)] >= timedelta(minutes=45)
+
+
+def test_no_shortfall_means_no_targets() -> None:
+    p = planner(hours=12, seed=2)
+    for minute in range(9 * 60):
+        p.decide(T0 + timedelta(minutes=minute), room=20.0)
+        assert p.current_step.target is None
+
+
+def test_comfort_band_beats_targeting() -> None:
+    """A room near its maximum never gets a heating step, however short full heat is."""
+    p = planner(hours=12, seed=4, shortfall={"full_heat": 4.0})
+    for minute in range(9 * 60):
+        p.decide(T0 + timedelta(minutes=minute), room=23.8)
+        assert p.current_step.level <= 20

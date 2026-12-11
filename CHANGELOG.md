@@ -6,6 +6,17 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-11
+
+### Added
+
+- Plan a séance ahead. The new **Séance planner** on the Thermomancer panel takes a start and a back-by time; a planned séance waits and starts by itself at the start time, also after a restart, and can be cancelled. A plan that leaves no room for experiments before the reheat is refused with the reason. Also available as a **Séance start** entity next to *Séance back by* (switch **Séance** on to arm it) and as the services `thermomancer.plan_seance` and `thermomancer.cancel_seance`. The phase sensor has a new state, *Planned*, and both cards show a planned séance.
+
+### Changed
+
+- Séances aim at missing data. About three in four experiment steps now go to the kind of data the model is furthest behind on (valve shut, partly open, or full heat, weighted by the hours missing), and those steps last at least 45 minutes so they count. Once the séance has made up a shortfall it stops favouring it. The phase sensor shows the current step's aim (`step_target`) and what's still missing (`still_missing_hours`).
+- The séance suggestion points to the Séance planner.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
