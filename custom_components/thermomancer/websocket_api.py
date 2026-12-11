@@ -80,6 +80,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "valve": r.valve,
             "power": r.heat_power,
             "window_open": r.window_open,
+            "window_detected": r.window_detected,
             "room_stale": r.room_stale,
         },
         "limits": {
@@ -137,6 +138,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "forecast_3h": _round(room.forecast_3h),
         },
         "issues": sorted(room.issues),
+        "learn_since": room.learn_since or None,
     }
 
 

@@ -11,3 +11,9 @@ set_schedule:
         {"time": "23:00", "preset": "eco"}]
       selector:
         object:
+
+reset_model:
+  target:
+    entity:
+      integration: thermomancer
+      domain: climate

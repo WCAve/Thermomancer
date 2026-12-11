@@ -230,12 +230,13 @@ class SafetyInput:
 
 def apply_safety(valve: float, s: SafetyInput) -> tuple[float, str | None]:
     """Clamp a valve wish by the hard rules. Returns the valve and the rule that won."""
+    # Frost protection wins even over an open window: frozen pipes cost more than heat.
+    if s.t_room is not None and not s.room_stale and s.t_room < s.frost:
+        return 100.0, "frost"
     if s.window_open:
         return 0.0, "window_open"
     if s.room_stale or s.t_room is None:
         return SAFE_VALVE, "sensor_stale"
-    if s.t_room < s.frost:
-        return 100.0, "frost"
     if s.t_room > s.hard_max:
         return 0.0, "too_hot"
     return min(100.0, max(0.0, valve)), None

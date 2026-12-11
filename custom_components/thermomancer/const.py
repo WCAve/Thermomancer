@@ -26,6 +26,7 @@ CONF_COMFORT_MAX: Final = "comfort_max"
 CONF_RETURN_TEMPERATURE: Final = "return_temperature"
 CONF_RECOVERY_LEAD: Final = "recovery_lead_minutes"
 CONF_CONTROL_ENABLED: Final = "control_enabled"
+CONF_WINDOW_DETECTION: Final = "window_detection"
 CONF_COMFORT_TEMPERATURE: Final = "comfort_temperature"
 CONF_ECO_TEMPERATURE: Final = "eco_temperature"
 

@@ -125,4 +125,6 @@ def test_safety_rules() -> None:
         "sensor_stale",
     )
     assert apply_safety(0, SafetyInput(**base | {"t_room": 11.0})) == (100.0, "frost")
+    frost_and_window = base | {"t_room": 11.0, "window_open": True}
+    assert apply_safety(0, SafetyInput(**frost_and_window)) == (100.0, "frost")
     assert apply_safety(80, SafetyInput(**base | {"t_room": 28.0})) == (0.0, "too_hot")

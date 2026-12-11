@@ -213,7 +213,7 @@ class ThermomancerPanel extends HTMLElement {
       ["Outside", fmt(r.outdoor, 1, " °C")],
       ["Valve", fmt(r.valve, 0, "%")],
       ["Other heat", fmt(r.power, 0, " W")],
-      ["Window", r.window_open ? "open" : "closed"],
+      ["Window", r.window_detected ? "open <small>(detected from the temperature drop)</small>" : r.window_open ? "open" : "closed"],
       ["Target", `${fmt(c.target, 1, " °C")} <small>${esc(c.preset || (c.override_until ? `manual until ${ago(c.override_until)}` : ""))}</small>`],
       ["Comfort control", esc(control) + (c.safety_rule ? ` <small>(safety: ${esc(c.safety_rule)})</small>` : "")],
       ["Séance", s.phase === "off" ? "off" : `${esc(s.phase)}, back by ${ago(s.back_by)}, reheat from ${ago(s.recovery_starts)}`],
@@ -281,6 +281,7 @@ class ThermomancerPanel extends HTMLElement {
       `${fmt(v, 3)} <small>${esc(COEFFICIENTS[k]?.[1] || "")}</small>`,
     ]);
     return `<section><h2>Model sheet</h2>${table([
+      ["Learning from", room.learn_since ? ago(new Date(room.learn_since * 1000).toISOString()) + " <small>(model reset)</small>" : "the last 60 days"],
       ["Status", `${esc(m.status)}${m.fitted_at ? `, fitted ${ago(new Date(m.fitted_at * 1000).toISOString())}` : ""}`],
       ["Data", `${fmt(m.seance_hours, 1)} h séance, ${fmt(m.total_hours, 0)} h recorded`],
       ["Heat loss", m.heat_loss_w_per_k != null ? `${fmt(m.heat_loss_w_per_k, 0)} W/°C` : "<small>needs a heat source with watts</small>"],

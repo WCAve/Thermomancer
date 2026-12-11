@@ -38,6 +38,7 @@
             "valve_closing": "Klepsluiting (closing degree)",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "window_sensors": "Raam- en deursensoren",
+            "window_detection": "Open raam herkennen aan temperatuurdaling",
             "comfort_min": "Nooit kouder dan",
             "comfort_max": "Nooit warmer dan",
             "return_temperature": "Temperatuur als je terug bent",
@@ -52,7 +53,8 @@
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "control_enabled": "Laat Thermomancer deze kamer zelf verwarmen. Werkt pas als het model van de kamer een week schaduwmodus heeft doorstaan; zet daarna de thermostaat van de kamer op Verwarmen.",
-            "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'."
+            "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
+            "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren."
           }
         },
         "reconfigure": {
@@ -66,6 +68,7 @@
             "valve_closing": "Klepsluiting (closing degree)",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "window_sensors": "Raam- en deursensoren",
+            "window_detection": "Open raam herkennen aan temperatuurdaling",
             "comfort_min": "Nooit kouder dan",
             "comfort_max": "Nooit warmer dan",
             "return_temperature": "Temperatuur als je terug bent",
@@ -80,7 +83,8 @@
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "control_enabled": "Laat Thermomancer deze kamer zelf verwarmen. Werkt pas als het model van de kamer een week schaduwmodus heeft doorstaan; zet daarna de thermostaat van de kamer op Verwarmen.",
-            "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'."
+            "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
+            "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren."
           }
         }
       },
@@ -161,6 +165,10 @@
           "description": "Een lijst met regels, elk met een tijd (UU:MM), een voorinstelling en eventueel de dagen waarop ze geldt (mon t/m sun)."
         }
       }
+    },
+    "reset_model": {
+      "name": "Model wissen",
+      "description": "Vergeet het geleerde model en de schaduwscores van een kamer en leer alleen nog van gegevens vanaf nu. Voor als de kamer blijvend veranderd is, zoals een nieuwe radiator of isolatie. De opnames blijven bewaard. Comfortregeling stopt tot het nieuwe model een week schaduwmodus heeft doorstaan."
     }
   },
   "exceptions": {

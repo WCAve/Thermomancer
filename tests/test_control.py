@@ -12,6 +12,7 @@ from custom_components.thermomancer.controller import SAFE_VALVE
 from custom_components.thermomancer.model import fit_room
 from custom_components.thermomancer.room import Room
 
+from .test_learning import _fill
 from .test_model import simulate
 from .test_room import setup, start, tick
 
@@ -201,3 +202,61 @@ async def test_planner_used_when_model_confident(hass: HomeAssistant, freezer) -
     state = hass.states.get(CLIMATE)
     assert state.attributes["controller"] == "planner"
     assert len(state.attributes["planned_valve"]) == 12
+
+
+@pytest.mark.usefixtures("shadow_passed")
+async def test_detected_window_closes_the_valve(hass: HomeAssistant, freezer) -> None:
+    _, _, home = await setup(hass, control_enabled=True)
+    await _set_target(hass, 22.0)
+    await _heat(hass)
+    await tick(hass, freezer)
+    assert home.valve() > 0
+    for temp in ("19.8", "19.6", "19.4"):
+        hass.states.async_set("sensor.room_temp", temp, force_update=True)
+        await tick(hass, freezer)
+    assert home.valve() == 0
+    assert hass.states.get(CLIMATE).attributes["safety_rule"] == "window_open"
+    for temp in ("19.5", "19.7"):
+        hass.states.async_set("sensor.room_temp", temp, force_update=True)
+        await tick(hass, freezer)
+    assert hass.states.get(CLIMATE).attributes["safety_rule"] is None
+    assert home.valve() > 0
+
+
+@pytest.mark.usefixtures("shadow_passed")
+async def test_window_detection_can_be_switched_off(hass: HomeAssistant, freezer) -> None:
+    await setup(hass, control_enabled=True, window_detection=False)
+    await _set_target(hass, 22.0)
+    await _heat(hass)
+    for temp in ("20.0", "19.4"):
+        hass.states.async_set("sensor.room_temp", temp, force_update=True)
+        await tick(hass, freezer)
+    assert hass.states.get(CLIMATE).attributes["safety_rule"] is None
+
+
+@pytest.mark.usefixtures("shadow_passed")
+async def test_reset_model(hass: HomeAssistant, freezer) -> None:
+    entry, room_id, home = await setup(hass, control_enabled=True)
+    room = entry.runtime_data.rooms[room_id]
+    await _heat(hass)
+    await tick(hass, freezer)
+    assert room.control_active
+    await _fill(hass, entry, room_id, 30)
+    await entry.runtime_data.learn(room)
+    assert room.model.status == "fitted"
+
+    await hass.services.async_call(
+        "thermomancer", "reset_model", {"entity_id": CLIMATE}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert room.model is None
+    assert room.learn_since > 0
+    assert not room.control_active
+    assert home.valve() == 25  # handed back
+
+    await entry.runtime_data.learn(room)
+    assert room.model.status in ("no_data", "need_seance_data")  # older rows ignored
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.rooms[room_id].learn_since == room.learn_since

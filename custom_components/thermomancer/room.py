@@ -6,7 +6,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -30,6 +30,7 @@ from .const import (
     CONF_TRV,
     CONF_VALVE_CLOSING,
     CONF_VALVE_OPENING,
+    CONF_WINDOW_DETECTION,
     CONF_WINDOW_SENSORS,
     CONTROL_EVERY_MINUTES,
     DEFAULT_COMFORT_MAX,
@@ -67,6 +68,7 @@ from .model import H1, H3, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
 from .shadow import ShadowScorer, forecast
 from .store import Sample
+from .window import WindowDetector
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,6 +89,7 @@ class Readings:
     heat_power: float | None
     window_open: bool
     room_stale: bool
+    window_detected: bool = False
 
 
 def _float(state: State | None) -> float | None:
@@ -134,6 +137,8 @@ class Room:
             minutes=int(cfg.get(CONF_RECOVERY_LEAD, DEFAULT_RECOVERY_LEAD))
         )
         self.control_enabled = bool(cfg.get(CONF_CONTROL_ENABLED, False))
+        self.window_detection = bool(cfg.get(CONF_WINDOW_DETECTION, True))
+        self.window_detector = WindowDetector()
         self.presets = {
             PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
             PRESET_ECO: float(cfg.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)),
@@ -150,6 +155,8 @@ class Room:
         self.readings: Readings | None = None
         self.seance_minutes = 0
         self.model: ModelFit | None = None
+        # Learning ignores data from before this unix time (set by reset_model).
+        self.learn_since: float = 0.0
         self.shadow = ShadowScorer()
         self.forecast_1h: float | None = None
         self.forecast_3h: float | None = None
@@ -372,7 +379,12 @@ class Room:
         if self._busy.locked():
             return
         async with self._busy:
-            r = self.readings = self.read(now)
+            r = self.read(now)
+            if self.window_detection and not r.room_stale:
+                detected = self.window_detector.update(now.timestamp(), r.t_room)
+                if detected:
+                    r = replace(r, window_open=True, window_detected=True)
+            self.readings = r
             mode = "observe"
             if self.planner is not None:
                 await self._run_seance(now, r)
@@ -561,6 +573,25 @@ class Room:
             self.controller_kind = None
             self.safety_rule = None
             _LOGGER.info("%s: comfort control handed back", self.name)
+
+    async def async_reset_model(self, now: datetime) -> None:
+        """Forget the model and its shadow scores; learn only from data recorded from now on.
+
+        For when the room changed for good: a new radiator, insulation, a different
+        use of the room. The recordings stay in the database, they just aren't used.
+        """
+        self.learn_since = now.timestamp()
+        self.model = None
+        self.shadow.reset()
+        self.forecast_1h = self.forecast_3h = None
+        if ISSUE_DRIFT in self.issues:
+            ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_DRIFT}_{self.id}")
+            self.issues.discard(ISSUE_DRIFT)
+        if self.control_active:
+            await self.async_stop_control("the room's model was reset")
+        self.save_state()
+        self.notify_listeners()
+        _LOGGER.info("%s: model reset, learning from %s on", self.name, now.isoformat())
 
     async def async_stop_control(self, reason: str) -> None:
         """Stop comfort control because something went wrong; the user must switch it on again."""
