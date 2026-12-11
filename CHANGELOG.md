@@ -10,3 +10,4 @@ All notable changes to Thermomancer are documented here. The format follows
 
 - Skeleton integration: installs through HACS, single config entry, loads and unloads cleanly.
 - Hassfest, HACS validation, Ruff and pytest in CI.
+- README note that this is a personal project without support.

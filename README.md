@@ -10,6 +10,9 @@
 > [!WARNING]
 > **Early development. Thermomancer doesn't control anything yet.** The current version only installs and loads. Don't remove your existing thermostat setup.
 
+> [!NOTE]
+> **Personal project.** I build Thermomancer for my own home. You're welcome to use it, but I don't offer support, and issues and feature requests may go unanswered.
+
 Thermomancer is a multi-room heating controller for apartments and houses with a central boiler and smart radiator valves (TRVs). Instead of tuning a fixed formula, it learns a physical model of each room and plans valve openings ahead of time. The model covers how fast a room heats, how fast it loses heat to the outside, and how much warmth comes from other sources such as a PC, the sun or an air conditioner.
 
 It is meant to replace thermostat integrations like Versatile Thermostat or Better Thermostat entirely. Everything is in one integration: the thermostats, the learning, the dashboard card and the notifications. You don't need any extra automations or helpers.
