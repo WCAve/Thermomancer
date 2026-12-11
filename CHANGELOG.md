@@ -6,6 +6,8 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-11
+
 ### Added
 
 - Recordings are pruned every night after learning. Minutes older than three months are merged into one row per 5 minutes (5-minute stretches with a séance minute in them after a year), and rows older than the new *Keep recordings for* setting (1, 2 or 5 years, or forever; 2 years by default) are deleted.
