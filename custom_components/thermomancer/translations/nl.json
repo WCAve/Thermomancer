@@ -41,13 +41,18 @@
             "comfort_min": "Nooit kouder dan",
             "comfort_max": "Nooit warmer dan",
             "return_temperature": "Temperatuur als je terug bent",
-            "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen"
+            "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen",
+            "comfort_temperature": "Comforttemperatuur",
+            "eco_temperature": "Ecotemperatuur",
+            "control_enabled": "Comfortregeling"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
-            "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint."
+            "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
+            "control_enabled": "Laat Thermomancer deze kamer zelf verwarmen. Werkt pas als het model van de kamer een week schaduwmodus heeft doorstaan; zet daarna de thermostaat van de kamer op Verwarmen.",
+            "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'."
           }
         },
         "reconfigure": {
@@ -64,19 +69,25 @@
             "comfort_min": "Nooit kouder dan",
             "comfort_max": "Nooit warmer dan",
             "return_temperature": "Temperatuur als je terug bent",
-            "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen"
+            "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen",
+            "comfort_temperature": "Comforttemperatuur",
+            "eco_temperature": "Ecotemperatuur",
+            "control_enabled": "Comfortregeling"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
-            "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint."
+            "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
+            "control_enabled": "Laat Thermomancer deze kamer zelf verwarmen. Werkt pas als het model van de kamer een week schaduwmodus heeft doorstaan; zet daarna de thermostaat van de kamer op Verwarmen.",
+            "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'."
           }
         }
       },
       "error": {
         "comfort_band": "'Nooit kouder dan' moet lager zijn dan 'Nooit warmer dan'.",
-        "return_outside_band": "De terugkomsttemperatuur moet tussen de twee grenzen liggen."
+        "return_outside_band": "De terugkomsttemperatuur moet tussen de twee grenzen liggen.",
+        "preset_outside_band": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen."
       },
       "abort": {
         "reconfigure_successful": "Instellingen opgeslagen."
@@ -133,6 +144,34 @@
       "learn": {
         "name": "Nu leren"
       }
+    },
+    "climate": {
+      "thermostat": {
+        "name": "Thermostaat"
+      }
+    }
+  },
+  "services": {
+    "set_schedule": {
+      "name": "Schema instellen",
+      "description": "Vervang het weekschema van een kamer. Elke regel schakelt op een tijdstip naar een voorinstelling (comfort, eco of away), op de genoemde dagen (elke dag als je ze weglaat).",
+      "fields": {
+        "schedule": {
+          "name": "Schema",
+          "description": "Lijst met regels zoals {\"days\": [\"mon\", \"fri\"], \"time\": \"07:00\", \"preset\": \"comfort\"}."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "control_not_enabled": {
+      "message": "Comfortregeling staat uit voor deze kamer. Zet eerst 'Comfortregeling' aan in de instellingen van de kamer."
+    },
+    "shadow_not_passed": {
+      "message": "Comfortregeling wacht tot het model van de kamer een week schaduwmodus heeft doorstaan (zie de sensor Schaduwfout)."
+    },
+    "invalid_schedule": {
+      "message": "Dit schema kan niet gebruikt worden: {error}."
     }
   }
 }

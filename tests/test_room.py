@@ -29,6 +29,9 @@ ROOM_DATA = {
 }
 
 
+FAKE_ENTITIES = {"climate.trv", "number.valve_open", "number.valve_close"}
+
+
 class FakeHome:
     """Fake TRV, valve and thermostat that follow service calls."""
 
@@ -44,18 +47,35 @@ class FakeHome:
         )
         hass.states.async_set("number.valve_open", "25")
         hass.states.async_set("number.valve_close", "75")
+        self.register()
+
+    def register(self) -> None:
+        """(Re)claim the services; loading Thermomancer's climate platform replaces them."""
+        hass = self.hass
         for domain, service in (
             ("number", "set_value"),
             ("climate", "set_hvac_mode"),
             ("climate", "set_temperature"),
         ):
-            hass.services.async_register(domain, service, self._handler(domain, service))
+            existing = hass.services.async_services_for_domain(domain).get(service)
+            original = None if existing is None or self._owns(existing) else existing
+            hass.services.async_register(domain, service, self._handler(domain, service, original))
 
-    def _handler(self, domain: str, service: str):
-        async def handle(call: ServiceCall) -> None:
+    def _owns(self, service: Any) -> bool:
+        return getattr(service.job.target, "_fake_home", False)
+
+    def _handler(self, domain: str, service: str, original: Any):
+        async def handle(call: ServiceCall) -> Any:
             data = dict(call.data)
-            self.calls.append((domain, service, data))
             entity_id = data["entity_id"]
+            if isinstance(entity_id, list):
+                entity_id = entity_id[0]
+            if original is not None and entity_id not in FAKE_ENTITIES:
+                # Thermomancer's own thermostat: let Home Assistant's climate component handle it.
+                validated = original.schema(data) if original.schema else data
+                real = ServiceCall(self.hass, domain, service, validated, call.context)
+                return await original.job.target(real)
+            self.calls.append((domain, service, data))
             state = self.hass.states.get(entity_id)
             attrs = dict(state.attributes) if state else {}
             if service == "set_value":
@@ -66,13 +86,14 @@ class FakeHome:
                 attrs["temperature"] = data["temperature"]
                 self.hass.states.async_set(entity_id, state.state if state else "heat", attrs)
 
+        handle._fake_home = True  # type: ignore[attr-defined]
         return handle
 
     def valve(self) -> float:
         return float(self.hass.states.get("number.valve_open").state)
 
 
-async def setup(hass: HomeAssistant) -> tuple[MockConfigEntry, str, FakeHome]:
+async def setup(hass: HomeAssistant, **room: Any) -> tuple[MockConfigEntry, str, FakeHome]:
     home = FakeHome(hass)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -80,7 +101,7 @@ async def setup(hass: HomeAssistant) -> tuple[MockConfigEntry, str, FakeHome]:
         data={"outdoor_sensor": "sensor.outdoor"},
         subentries_data=[
             {
-                "data": ROOM_DATA,
+                "data": ROOM_DATA | room,
                 "subentry_type": SUBENTRY_ROOM,
                 "title": "Woonkamer",
                 "unique_id": None,
@@ -90,6 +111,7 @@ async def setup(hass: HomeAssistant) -> tuple[MockConfigEntry, str, FakeHome]:
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    home.register()
     room_id = next(iter(entry.subentries))
     return entry, room_id, home
 

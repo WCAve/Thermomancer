@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > [!WARNING]
-> **Early development.** Thermomancer records your rooms, runs séance experiments when you start one, and learns a model of each room from them. It doesn't regulate rooms on its own yet.
+> **Early development.** Thermomancer records your rooms, runs séance experiments when you start one, and learns a model of each room from them. Comfort control exists but unlocks per room only after a week of shadow mode, and only when you switch it on.
 
 > [!NOTE]
 > **Personal project, 100% vibe-coded.** I build Thermomancer for my own home, and all of its code is written by AI with me steering. You're welcome to use it, but I don't offer support, and issues and feature requests may go unanswered. It comes with **no warranty of any kind** (see the [MIT licence](LICENSE)): you use it at your own risk, including any effect on your heating, comfort or energy bill.
@@ -23,7 +23,6 @@ Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. Th
 
 ## Planned features
 
-- **One `climate` entity per room**, a drop-in replacement for your current thermostats.
 - **Learned thermal model per room.** A small grey-box model with two nodes, room air and radiator. It is updated continuously with a Kalman filter and refitted nightly.
 - **Predictive control.** It plans valve openings for the next few hours, so it stops heating before the room reaches its setpoint instead of after. A simple PI controller takes over whenever the model isn't trusted.
 - **Other heat sources.** Power plugs (PCs, heaters), air conditioning, solar gain and outdoor temperature all go into the model.
@@ -75,6 +74,29 @@ Once 3-hour predictions on unseen séances are within ±0.3 °C, and better than
 
 Every 5 minutes, Thermomancer replays its model over the last 1 and 3 hours, using the inputs that really occurred, and compares the result with the room temperature now. When the valve position is known (during a séance, or later when Thermomancer controls the room), the whole model is tested. Otherwise the TRV moved its valve by itself, so the measured radiator temperature is fed in and only the room part is tested. A week of 3-hour errors within ±0.3 °C, better than "stays the same", passes the shadow check that comfort control waits for.
 
+## Comfort control
+
+Every room gets a thermostat (`climate.<room>`) with three presets: comfort and eco (set per room) and away (the room's *Never colder than*). It follows a weekly schedule, by default comfort from 07:00 and eco from 23:00. Setting a temperature or a preset by hand holds it until the next schedule change. To change the schedule, call `thermomancer.set_schedule`, for example:
+
+```yaml
+action: thermomancer.set_schedule
+target:
+  entity_id: climate.slaapkamer
+data:
+  schedule:
+    - {days: [mon, tue, wed, thu, fri], time: "06:30", preset: comfort}
+    - {days: [sat, sun], time: "08:30", preset: comfort}
+    - {time: "22:30", preset: eco}
+```
+
+The thermostat only drives the valve when all three are true:
+
+1. *Comfort control* is switched on in the room's settings (off by default);
+2. the room's model has passed a week of shadow mode (see **Shadow error**);
+3. you set the thermostat to **Heat**.
+
+Until then it shows the schedule and why control is blocked (`blocked_reason`), and moves nothing. Once on, it takes a snapshot of the TRV, as a séance does, and plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting. While the model's confidence is below 60%, a PI controller (which eases off when other heat sources are on) is used instead. Safety rules always win: frost protection, a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. Any outside change to the valve or switching the TRV off turns control off and puts the TRV back. A séance takes precedence; control resumes when it ends.
+
 ## Installation
 
 > Not useful yet. These steps are here for testing during development.
@@ -100,7 +122,7 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 | 2 | Rooms, observation store and séance mode | ✅ |
 | 3 | Learning from séances: model, validation, confidence, learned reheat time | ✅ (gate: ±0.3 °C at 3 hours on unseen séances) |
 | 4 | Shadow mode: predict and score every 5 minutes, control nothing | ✅ |
-| 5 | Comfort control (`climate` entity), bedroom first | ⏳ |
+| 5 | Comfort control: thermostat, schedule, predictive planner with PI fallback | ✅ (unlocks per room after a week of shadow mode) |
 | 6 | Drift alerts and Repairs issues | ⏳ |
 | 7 | Lovelace card, sidebar panel and a "stats for nerds" page | ⏳ |
 | 8 | All rooms, room coupling, shared boiler limit | ⏳ |

@@ -18,6 +18,9 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
+    CONF_COMFORT_TEMPERATURE,
+    CONF_CONTROL_ENABLED,
+    CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
     CONF_NAME,
     CONF_OUTDOOR_SENSOR,
@@ -30,6 +33,8 @@ from .const import (
     CONF_WINDOW_SENSORS,
     DEFAULT_COMFORT_MAX,
     DEFAULT_COMFORT_MIN,
+    DEFAULT_COMFORT_TEMPERATURE,
+    DEFAULT_ECO_TEMPERATURE,
     DEFAULT_RECOVERY_LEAD,
     DEFAULT_RETURN_TEMPERATURE,
     DOMAIN,
@@ -119,6 +124,16 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
+            vol.Required(
+                CONF_COMFORT_TEMPERATURE,
+                default=d.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE),
+            ): _temp(FROST_PROTECTION, HARD_MAX_TEMPERATURE),
+            vol.Required(
+                CONF_ECO_TEMPERATURE, default=d.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)
+            ): _temp(FROST_PROTECTION, HARD_MAX_TEMPERATURE),
+            vol.Required(
+                CONF_CONTROL_ENABLED, default=d.get(CONF_CONTROL_ENABLED, False)
+            ): selector.BooleanSelector(),
         }
     )
 
@@ -129,6 +144,11 @@ def _validate_room(data: dict[str, Any]) -> dict[str, str]:
         errors["base"] = "comfort_band"
     elif not data[CONF_COMFORT_MIN] <= data[CONF_RETURN_TEMPERATURE] <= data[CONF_COMFORT_MAX]:
         errors[CONF_RETURN_TEMPERATURE] = "return_outside_band"
+    else:
+        for key in (CONF_COMFORT_TEMPERATURE, CONF_ECO_TEMPERATURE):
+            value = data.get(key)
+            if value is not None and not data[CONF_COMFORT_MIN] <= value <= data[CONF_COMFORT_MAX]:
+                errors[key] = "preset_outside_band"
     return errors
 
 
