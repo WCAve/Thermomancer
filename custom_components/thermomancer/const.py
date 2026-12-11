@@ -21,7 +21,6 @@ CONF_VALVE_OPENING: Final = "valve_opening"
 CONF_VALVE_CLOSING: Final = "valve_closing"
 CONF_HEAT_SOURCES: Final = "heat_sources"
 CONF_WINDOW_SENSORS: Final = "window_sensors"
-CONF_PAUSE_THERMOSTAT: Final = "pause_thermostat"
 CONF_COMFORT_MIN: Final = "comfort_min"
 CONF_COMFORT_MAX: Final = "comfort_max"
 CONF_RETURN_TEMPERATURE: Final = "return_temperature"
@@ -39,7 +38,7 @@ HARD_MAX_TEMPERATURE: Final = 27.0
 
 TICK_INTERVAL: Final = timedelta(minutes=1)
 # A sensor that has not reported for this long counts as stale.
-STALE_AFTER: Final = timedelta(minutes=20)
+STALE_AFTER: Final = timedelta(minutes=60)
 # While the séance runs, the TRV's own setpoint is pushed here so its internal
 # regulation never closes the valve on its own.
 TRV_SEANCE_SETPOINT: Final = 30.0

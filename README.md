@@ -40,10 +40,13 @@ Thermostats keep rooms at a steady temperature, so the history they leave behind
 
 1. Set **Séance back by** on the room's device to when you'll be home again.
 2. Switch **Séance** on and leave.
-3. Thermomancer switches your old thermostat off and takes over the valve. It runs a sequence of valve steps (shut, partly open, fully open) of 30 minutes to 2 hours each, never letting the room go below *Never colder than* or above *Never warmer than*. An open window closes the valve.
-4. Before you're back (3 hours by default, until it has learned the room), it opens the valve fully until the room reaches *Temperature when you're back*. Then it hands the room back and switches your old thermostat on again.
+3. Thermomancer takes over the TRV: it sets the TRV's own setpoint to 30 °C so the TRV doesn't close itself, and drives the valve through its opening and closing degrees. It runs a sequence of valve steps (shut, partly open, fully open) of 30 minutes to 2 hours each, never letting the room go below *Never colder than* or above *Never warmer than*. An open window closes the valve.
+4. Before you're back (3 hours by default, until it has learned the room), it opens the valve fully until the room reaches *Temperature when you're back*. Then it puts the TRV back exactly as it was.
 
-The séance stops early, and hands everything back, if you switch it off, the room sensor stops reporting, something else moves the valve or switches the old thermostat back on, or Home Assistant restarts. You get a notification every time a séance ends.
+The séance stops early, and puts the TRV back, if you switch it off, the room sensor stops reporting for an hour, something else moves the valve or switches the TRV off, or Home Assistant restarts.
+
+> [!IMPORTANT]
+> Thermomancer never controls other thermostat integrations. Disable Versatile Thermostat, Better Thermostat or similar for a room before starting a séance there, or they will fight over the valve (Thermomancer then stops the séance). You get a notification every time a séance ends.
 
 ## Installation
 

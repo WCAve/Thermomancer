@@ -38,7 +38,6 @@
             "valve_closing": "Klepsluiting (closing degree)",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "window_sensors": "Raam- en deursensoren",
-            "pause_thermostat": "Thermostaat die tijdens een seance pauzeert",
             "comfort_min": "Nooit kouder dan",
             "comfort_max": "Nooit warmer dan",
             "return_temperature": "Temperatuur als je terug bent",
@@ -48,7 +47,6 @@
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
-            "pause_thermostat": "Je huidige thermostaat (bijvoorbeeld Versatile Thermostat). Die gaat uit tijdens een seance en daarna weer aan.",
             "recovery_lead_minutes": "Totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt."
           }
         },
@@ -63,7 +61,6 @@
             "valve_closing": "Klepsluiting (closing degree)",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "window_sensors": "Raam- en deursensoren",
-            "pause_thermostat": "Thermostaat die tijdens een seance pauzeert",
             "comfort_min": "Nooit kouder dan",
             "comfort_max": "Nooit warmer dan",
             "return_temperature": "Temperatuur als je terug bent",
@@ -73,7 +70,6 @@
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
-            "pause_thermostat": "Je huidige thermostaat (bijvoorbeeld Versatile Thermostat). Die gaat uit tijdens een seance en daarna weer aan.",
             "recovery_lead_minutes": "Totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt."
           }
         }

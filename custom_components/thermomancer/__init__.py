@@ -7,6 +7,7 @@ mode on request. It does not regulate rooms by itself yet.
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +44,7 @@ class ThermomancerData:
     store: ObservationStore | None = None
     state_store: Store | None = None
     pending: list[Sample] = field(default_factory=list)
+    tick: Callable[[datetime], Awaitable[None]] | None = None
 
 
 type ThermomancerConfigEntry = ConfigEntry[ThermomancerData]
@@ -107,6 +109,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             batch, data.pending[:] = list(data.pending), []
             await hass.async_add_executor_job(db.add, batch)
 
+    data.tick = _tick
     entry.async_on_unload(async_track_time_interval(hass, _tick, TICK_INTERVAL))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
 

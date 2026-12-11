@@ -19,7 +19,6 @@ from .const import (
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
     CONF_HEAT_SOURCES,
-    CONF_PAUSE_THERMOSTAT,
     CONF_RECOVERY_LEAD,
     CONF_RETURN_TEMPERATURE,
     CONF_TEMPERATURE_SENSOR,
@@ -46,8 +45,6 @@ _LOGGER = logging.getLogger(__name__)
 VALVE_TOLERANCE = 2.0
 # Give the TRV this long to report a value we wrote before checking for conflicts.
 WRITE_SETTLE = timedelta(minutes=3)
-# Give a paused thermostat a moment to switch its TRV off before taking over.
-PAUSE_SETTLE_SECONDS = 2.0
 
 
 @dataclass
@@ -95,7 +92,6 @@ class Room:
         self.valve_closing: str | None = cfg.get(CONF_VALVE_CLOSING)
         self.heat_sources: list[str] = cfg.get(CONF_HEAT_SOURCES, [])
         self.window_sensors: list[str] = cfg.get(CONF_WINDOW_SENSORS, [])
-        self.pause_thermostat: str | None = cfg.get(CONF_PAUSE_THERMOSTAT)
         self.comfort_min = max(
             float(cfg.get(CONF_COMFORT_MIN, DEFAULT_COMFORT_MIN)), FROST_PROTECTION
         )
@@ -222,10 +218,9 @@ class Room:
         await self._write_valve(decision.valve, now)
 
     def _conflict(self, now: datetime, r: Readings) -> str | None:
-        if self.pause_thermostat:
-            paused = self.hass.states.get(self.pause_thermostat)
-            if paused is not None and paused.state not in ("off", STATE_UNAVAILABLE):
-                return f"{self.pause_thermostat} was switched back on"
+        trv = self.hass.states.get(self.trv)
+        if trv is not None and trv.state == "off":
+            return f"{self.trv} was switched off"
         if (
             self._last_written is not None
             and self._last_write_at is not None
@@ -285,16 +280,8 @@ class Room:
             "trv_temperature": trv.attributes.get("temperature") if trv else None,
             "valve_opening": _float(get(self.valve_opening)),
             "valve_closing": _float(get(self.valve_closing)) if self.valve_closing else None,
-            "pause_hvac_mode": (
-                s.state if self.pause_thermostat and (s := get(self.pause_thermostat)) else None
-            ),
         }
         self.save_state()  # persist before touching anything
-        if self.pause_thermostat and self.snapshot["pause_hvac_mode"] not in (None, "off"):
-            await self._call(
-                "climate", "set_hvac_mode", {"entity_id": self.pause_thermostat, "hvac_mode": "off"}
-            )
-            await asyncio.sleep(PAUSE_SETTLE_SECONDS)
         await self._call("climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"})
         await self._call(
             "climate",
@@ -328,13 +315,10 @@ class Room:
         self.decision = None
         await self.async_restore()
         verb = "stopped" if failed else "ended"
-        self.notify(
-            f"Séance {verb}: {reason}. The room is handed back"
-            + (f" to {self.pause_thermostat}." if self.pause_thermostat else ".")
-        )
+        self.notify(f"Séance {verb}: {reason}. The TRV is back to how it was before the séance.")
 
     async def async_restore(self) -> None:
-        """Put the TRV and the paused thermostat back as they were."""
+        """Put the TRV back as it was."""
         snap = self.snapshot
         self._last_written = None
         if snap is None:
@@ -363,12 +347,6 @@ class Room:
                     "climate",
                     "set_hvac_mode",
                     {"entity_id": self.trv, "hvac_mode": snap["trv_hvac_mode"]},
-                )
-            if self.pause_thermostat and snap.get("pause_hvac_mode") not in (None, "off"):
-                await self._call(
-                    "climate",
-                    "set_hvac_mode",
-                    {"entity_id": self.pause_thermostat, "hvac_mode": snap["pause_hvac_mode"]},
                 )
         except Exception:
             _LOGGER.exception("%s: restoring after the séance failed", self.name)

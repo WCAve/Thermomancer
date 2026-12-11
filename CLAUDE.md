@@ -11,7 +11,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   protection and a fallback when inputs are stale or unavailable.
 - Valves are only written during a séance the user started, within the comfort band, with
   a snapshot persisted first and restored on stop, unload, restart, stale sensors or any
-  outside change to the valve. Normal (comfort) control stays off until the model has been
+  outside change to the valve. Thermomancer never controls other thermostat integrations
+  (such as Versatile Thermostat); the user disables those by hand. Normal (comfort) control stays off until the model has been
   validated in shadow mode, and then sits behind an explicit per-room option.
 - Heavy numeric work (scipy fits) runs in the executor, never on the event loop.
 - Keep `strings.json`, `translations/en.json` and `translations/nl.json` in sync.

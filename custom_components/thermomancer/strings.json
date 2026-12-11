@@ -38,7 +38,6 @@
             "valve_closing": "Valve closing degree",
             "heat_sources": "Other heat sources (power sensors)",
             "window_sensors": "Window and door sensors",
-            "pause_thermostat": "Thermostat to pause during a séance",
             "comfort_min": "Never colder than",
             "comfort_max": "Never warmer than",
             "return_temperature": "Temperature when you're back",
@@ -48,7 +47,6 @@
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
-            "pause_thermostat": "Your current thermostat (for example Versatile Thermostat). It is switched off during a séance and back on afterwards.",
             "recovery_lead_minutes": "Until Thermomancer has learned how fast the room warms up."
           }
         },
@@ -63,7 +61,6 @@
             "valve_closing": "Valve closing degree",
             "heat_sources": "Other heat sources (power sensors)",
             "window_sensors": "Window and door sensors",
-            "pause_thermostat": "Thermostat to pause during a séance",
             "comfort_min": "Never colder than",
             "comfort_max": "Never warmer than",
             "return_temperature": "Temperature when you're back",
@@ -73,7 +70,6 @@
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
-            "pause_thermostat": "Your current thermostat (for example Versatile Thermostat). It is switched off during a séance and back on afterwards.",
             "recovery_lead_minutes": "Until Thermomancer has learned how fast the room warms up."
           }
         }

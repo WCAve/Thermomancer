@@ -10,17 +10,9 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
-    async_fire_time_changed,
 )
 
 from custom_components.thermomancer.const import DOMAIN, NAME, SUBENTRY_ROOM
-
-
-@pytest.fixture(autouse=True)
-def no_pause_delay(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Don't wait for the paused thermostat in tests."""
-    monkeypatch.setattr("custom_components.thermomancer.room.PAUSE_SETTLE_SECONDS", 0)
-
 
 ROOM_DATA = {
     "name": "Woonkamer",
@@ -30,7 +22,6 @@ ROOM_DATA = {
     "valve_closing": "number.valve_close",
     "heat_sources": ["sensor.pc_power"],
     "window_sensors": ["binary_sensor.window"],
-    "pause_thermostat": "climate.vtherm",
     "comfort_min": 17.0,
     "comfort_max": 24.0,
     "return_temperature": 21.0,
@@ -51,7 +42,6 @@ class FakeHome:
         hass.states.async_set(
             "climate.trv", "heat", {"current_temperature": 28.0, "temperature": 22}
         )
-        hass.states.async_set("climate.vtherm", "heat")
         hass.states.async_set("number.valve_open", "25")
         hass.states.async_set("number.valve_close", "75")
         for domain, service in (
@@ -104,9 +94,12 @@ async def setup(hass: HomeAssistant) -> tuple[MockConfigEntry, str, FakeHome]:
     return entry, room_id, home
 
 
-async def tick(hass: HomeAssistant, minutes: int = 1) -> None:
-    for i in range(1, minutes + 1):
-        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=i, seconds=1))
+async def tick(hass: HomeAssistant, freezer, minutes: int = 1) -> None:
+    """Advance the clock a minute at a time and run Thermomancer's tick."""
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    for _ in range(minutes):
+        freezer.tick(timedelta(seconds=60))
+        await entry.runtime_data.tick(dt_util.now())
         await hass.async_block_till_done()
 
 
@@ -147,7 +140,6 @@ async def test_seance_takes_over_and_hands_back(hass: HomeAssistant) -> None:
     await start(hass)
 
     assert hass.states.get("switch.woonkamer_seance").state == "on"
-    assert hass.states.get("climate.vtherm").state == "off"
     assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
     assert hass.states.get("sensor.woonkamer_seance_phase").state == "experimenting"
     # Opening and closing degrees move together.
@@ -159,34 +151,33 @@ async def test_seance_takes_over_and_hands_back(hass: HomeAssistant) -> None:
     )
     await hass.async_block_till_done()
     assert hass.states.get("switch.woonkamer_seance").state == "off"
-    assert hass.states.get("climate.vtherm").state == "heat"
     assert home.valve() == 25
+    assert float(hass.states.get("number.valve_close").state) == 75
     assert hass.states.get("climate.trv").attributes["temperature"] == 22
 
 
-async def test_too_warm_closes_valve(hass: HomeAssistant) -> None:
+async def test_too_warm_closes_valve(hass: HomeAssistant, freezer) -> None:
     _, _, home = await setup(hass)
     await start(hass)
     hass.states.async_set("sensor.room_temp", "24.5")
-    await tick(hass)
+    await tick(hass, freezer)
     assert home.valve() == 0
 
 
-async def test_stale_sensor_aborts(hass: HomeAssistant) -> None:
+async def test_stale_sensor_aborts(hass: HomeAssistant, freezer) -> None:
     _, _, home = await setup(hass)
     await start(hass)
     hass.states.async_set("sensor.room_temp", "unavailable")
-    await tick(hass)
+    await tick(hass, freezer)
     assert hass.states.get("switch.woonkamer_seance").state == "off"
-    assert hass.states.get("climate.vtherm").state == "heat"
     assert home.valve() == 25
 
 
-async def test_thermostat_switched_back_on_aborts(hass: HomeAssistant) -> None:
+async def test_trv_switched_off_aborts(hass: HomeAssistant, freezer) -> None:
     await setup(hass)
     await start(hass)
-    hass.states.async_set("climate.vtherm", "heat")
-    await tick(hass)
+    hass.states.async_set("climate.trv", "off", {"current_temperature": 28.0, "temperature": 30})
+    await tick(hass, freezer)
     assert hass.states.get("switch.woonkamer_seance").state == "off"
 
 
@@ -195,7 +186,6 @@ async def test_unload_hands_back(hass: HomeAssistant) -> None:
     await start(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get("climate.vtherm").state == "heat"
     assert home.valve() == 25
 
 
@@ -218,8 +208,7 @@ async def test_interrupted_seance_is_restored_on_startup(
     )
     entry.add_to_hass(hass)
     room_id = next(iter(entry.subentries))
-    # Simulate a crash mid-séance: VTherm off, valve wide open, snapshot on disk.
-    hass.states.async_set("climate.vtherm", "off")
+    # Simulate a crash mid-séance: valve wide open, snapshot on disk.
     hass.states.async_set("number.valve_open", "100")
     hass_storage[f"{DOMAIN}.{entry.entry_id}.state"] = {
         "version": 1,
@@ -232,7 +221,6 @@ async def test_interrupted_seance_is_restored_on_startup(
                     "trv_temperature": 22,
                     "valve_opening": 25,
                     "valve_closing": 75,
-                    "pause_hvac_mode": "heat",
                 },
                 "back_by": None,
             }
@@ -241,13 +229,12 @@ async def test_interrupted_seance_is_restored_on_startup(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert home.valve() == 25
-    assert hass.states.get("climate.vtherm").state == "heat"
 
 
-async def test_observations_recorded(hass: HomeAssistant, tmp_path) -> None:
+async def test_observations_recorded(hass: HomeAssistant, tmp_path, freezer) -> None:
     hass.config.config_dir = str(tmp_path)
     entry, room_id, _ = await setup(hass)
-    await tick(hass, 3)
+    await tick(hass, freezer, 3)
     store = entry.runtime_data.store
     count = await hass.async_add_executor_job(store.count, room_id)
     assert count >= 1
@@ -258,8 +245,6 @@ async def test_someone_else_moving_the_valve_aborts(hass: HomeAssistant, freezer
     await start(hass)
     hass.states.async_set("number.valve_open", "55")
     hass.states.async_set("number.valve_close", "45")
-    freezer.tick(timedelta(minutes=5))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await tick(hass, freezer, 5)
     assert hass.states.get("switch.woonkamer_seance").state == "off"
-    assert hass.states.get("climate.vtherm").state == "heat"
+    assert hass.states.get("number.valve_open").state == "25"

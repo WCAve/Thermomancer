@@ -21,7 +21,6 @@ from .const import (
     CONF_HEAT_SOURCES,
     CONF_NAME,
     CONF_OUTDOOR_SENSOR,
-    CONF_PAUSE_THERMOSTAT,
     CONF_RECOVERY_LEAD,
     CONF_RETURN_TEMPERATURE,
     CONF_TEMPERATURE_SENSOR,
@@ -98,9 +97,6 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
             ),
             _opt(CONF_WINDOW_SENSORS, d): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
-            ),
-            _opt(CONF_PAUSE_THERMOSTAT, d): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="climate")
             ),
             vol.Required(
                 CONF_COMFORT_MIN, default=d.get(CONF_COMFORT_MIN, DEFAULT_COMFORT_MIN)
