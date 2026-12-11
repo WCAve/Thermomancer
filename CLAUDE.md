@@ -13,8 +13,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   comfort control the user switched on. Either way a snapshot is persisted first and
   restored on stop, unload, restart, stale sensors (séance) or any outside change to the
   valve. Thermomancer never controls other thermostat integrations (such as Versatile
-  Thermostat); the user disables those by hand. Comfort control sits behind an explicit
-  per-room option (`control_enabled`). It starts with the PI controller; the predictive
+  Thermostat); the user disables those by hand. Comfort control is on by default and can be
+  switched off per room (`control_enabled`). It starts with the PI controller; the predictive
   planner is only used once the model has passed a week of shadow mode. The thermostat's
   Off holds `comfort_min`. A séance takes precedence over comfort control.
 - Never send `hvac_mode: off` (or `turn_off`) to a TRV, anywhere: Sonoff TRVZBs then

@@ -52,7 +52,7 @@
             "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
-            "control_enabled": "Let Thermomancer heat this room by itself, from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
+            "control_enabled": "Let Thermomancer heat this room by itself, from the room sensor. On by default; switch it off to leave the TRV to its own thermostat while Thermomancer keeps learning. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
             "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors."
           }
@@ -82,7 +82,7 @@
             "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
-            "control_enabled": "Let Thermomancer heat this room by itself, from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
+            "control_enabled": "Let Thermomancer heat this room by itself, from the room sensor. On by default; switch it off to leave the TRV to its own thermostat while Thermomancer keeps learning. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
             "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors."
           }

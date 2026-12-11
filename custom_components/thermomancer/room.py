@@ -138,7 +138,7 @@ class Room:
         self.recovery_lead = timedelta(
             minutes=int(cfg.get(CONF_RECOVERY_LEAD, DEFAULT_RECOVERY_LEAD))
         )
-        self.control_enabled = bool(cfg.get(CONF_CONTROL_ENABLED, False))
+        self.control_enabled = bool(cfg.get(CONF_CONTROL_ENABLED, True))
         self.window_detection = bool(cfg.get(CONF_WINDOW_DETECTION, True))
         self.window_detector = WindowDetector()
         self.presets = {

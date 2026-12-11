@@ -136,7 +136,7 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
                 CONF_ECO_TEMPERATURE, default=d.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)
             ): _temp(FROST_PROTECTION, HARD_MAX_TEMPERATURE),
             vol.Required(
-                CONF_CONTROL_ENABLED, default=d.get(CONF_CONTROL_ENABLED, False)
+                CONF_CONTROL_ENABLED, default=d.get(CONF_CONTROL_ENABLED, True)
             ): selector.BooleanSelector(),
         }
     )
@@ -160,6 +160,7 @@ class ThermomancerConfigFlow(ConfigFlow, domain=DOMAIN):
     """One Thermomancer entry per Home Assistant instance; rooms are subentries."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     @classmethod
     @callback

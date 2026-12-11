@@ -16,6 +16,7 @@ from custom_components.thermomancer.const import DOMAIN, NAME, SUBENTRY_ROOM
 
 ROOM_DATA = {
     "name": "Woonkamer",
+    "control_enabled": False,
     "temperature_sensor": "sensor.room_temp",
     "trv": "climate.trv",
     "valve_opening": "number.valve_open",
@@ -107,6 +108,7 @@ async def setup(hass: HomeAssistant, **room: Any) -> tuple[MockConfigEntry, str,
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=NAME,
+        minor_version=2,
         data={"outdoor_sensor": "sensor.outdoor"},
         subentries_data=[
             {
@@ -227,6 +229,7 @@ async def test_interrupted_seance_is_restored_on_startup(
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=NAME,
+        minor_version=2,
         data={},
         subentries_data=[
             {

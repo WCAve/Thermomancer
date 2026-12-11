@@ -5,16 +5,19 @@ from __future__ import annotations
 from unittest.mock import PropertyMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.thermomancer.const import DOMAIN, SUBENTRY_ROOM
 from custom_components.thermomancer.controller import SAFE_VALVE
 from custom_components.thermomancer.model import fit_room
 from custom_components.thermomancer.room import Room
 
 from .test_learning import _fill
 from .test_model import simulate
-from .test_room import setup, start, tick
+from .test_room import ROOM_DATA, FakeHome, setup, start, tick
 
 CLIMATE = "climate.woonkamer"
 
@@ -359,3 +362,41 @@ async def test_restore_is_verified(hass: HomeAssistant, freezer) -> None:
     await tick(hass, freezer)
     assert room.snapshot is None
     assert home.valve() == 25
+
+
+async def test_control_is_on_by_default(hass: HomeAssistant) -> None:
+    """A room saved without the option gets comfort control."""
+    data = {k: v for k, v in ROOM_DATA.items() if k != "control_enabled"}
+    with patch("tests.test_room.ROOM_DATA", data):
+        await setup(hass)
+    assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
+    state = hass.states.get(CLIMATE)
+    assert state.attributes["control_active"] is True
+    assert state.attributes["blocked_reason"] is None
+
+
+async def test_migration_switches_control_on(hass: HomeAssistant) -> None:
+    """Rooms saved before 1.2 had the opt-in off; the migration turns it on."""
+    home = FakeHome(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        minor_version=1,
+        data={"outdoor_sensor": "sensor.outdoor"},
+        subentries_data=[
+            ConfigSubentryData(
+                data=ROOM_DATA | {"control_enabled": False},
+                subentry_type=SUBENTRY_ROOM,
+                title="Woonkamer",
+                unique_id=None,
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    home.register()
+    assert entry.minor_version == 2
+    subentry = next(iter(entry.subentries.values()))
+    assert subentry.data["control_enabled"] is True
+    assert next(iter(entry.runtime_data.rooms.values())).control_enabled
