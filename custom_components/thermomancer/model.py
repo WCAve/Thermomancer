@@ -349,19 +349,25 @@ def _rmse(sq: list[float]) -> float | None:
     return math.sqrt(sum(sq) / len(sq)) if sq else None
 
 
-def confidence(fit: ModelFit) -> int:
-    """0..100: how much to trust the model, from held-out accuracy and data volume.
+def confidence_parts(fit: ModelFit) -> dict[str, float]:
+    """The three parts of confidence, each 0..1: accuracy, skill over persistence, data volume.
 
     Full marks need 3-hour errors at or under the 0.3 °C gate, beating persistence
     by at least 30%, and 24 hours of séance data. Each part scales down linearly.
     """
+    volume = min(1.0, fit.seance_hours / 24.0)
     if fit.rmse_3h is None or fit.persistence_3h is None or fit.persistence_3h <= 0:
-        return 0
+        return {"accuracy": 0.0, "skill": 0.0, "volume": round(volume, 3)}
     accuracy = min(1.0, max(0.0, (2 * GATE_RMSE_3H - fit.rmse_3h) / GATE_RMSE_3H))
     skill = 1.0 - fit.rmse_3h / fit.persistence_3h
     beats = min(1.0, max(0.0, skill / 0.3))
-    volume = min(1.0, fit.seance_hours / 24.0)
-    return round(100 * min(accuracy, beats) * volume)
+    return {"accuracy": round(accuracy, 3), "skill": round(beats, 3), "volume": round(volume, 3)}
+
+
+def confidence(fit: ModelFit) -> int:
+    """0..100: the weaker of accuracy and skill, scaled by data volume."""
+    parts = confidence_parts(fit)
+    return round(100 * min(parts["accuracy"], parts["skill"]) * parts["volume"])
 
 
 def fit_room(rows: Iterable[Row], now: float | None = None) -> ModelFit:
