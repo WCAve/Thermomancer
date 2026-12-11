@@ -11,7 +11,7 @@
 > **Early development. Thermomancer doesn't control anything yet.** The current version only installs and loads. Don't remove your existing thermostat setup.
 
 > [!NOTE]
-> **Personal project.** I build Thermomancer for my own home. You're welcome to use it, but I don't offer support, and issues and feature requests may go unanswered.
+> **Personal project, 100% vibe-coded.** I build Thermomancer for my own home, and all of its code is written by AI with me steering. You're welcome to use it, but I don't offer support, and issues and feature requests may go unanswered. It comes with **no warranty of any kind** (see the [MIT licence](LICENSE)): you use it at your own risk, including any effect on your heating, comfort or energy bill.
 
 Thermomancer is a multi-room heating controller for apartments and houses with a central boiler and smart radiator valves (TRVs). Instead of tuning a fixed formula, it learns a physical model of each room and plans valve openings ahead of time. The model covers how fast a room heats, how fast it loses heat to the outside, and how much warmth comes from other sources such as a PC, the sun or an air conditioner.
 
