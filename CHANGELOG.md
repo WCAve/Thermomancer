@@ -6,6 +6,10 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- TRVs are now actually handed back when Home Assistant shuts down. The hand-back ran at the same moment ZHA closed the Zigbee radio, so it failed and only happened after the restart. It now runs first, before any integration stops, and gives up after 15 seconds.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

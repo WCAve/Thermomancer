@@ -80,6 +80,8 @@ RESTORE_WARN_AFTER = 15
 WATCHDOG_AFTER = timedelta(minutes=10)
 # How long a restore may take before the watchdog or shutdown gives up on it.
 RESTORE_TIMEOUT = 20
+# Home Assistant gives all shutdown jobs 20 seconds together; stay inside that.
+SHUTDOWN_RESTORE_TIMEOUT = 15
 # Give the TRV this long to report a value we wrote before checking for conflicts.
 WRITE_SETTLE = timedelta(minutes=3)
 
@@ -923,10 +925,10 @@ class Room:
                 topic="restore",
             )
 
-    async def _restore_with_timeout(self) -> bool:
-        """Restore without waiting for the room's lock, giving up after RESTORE_TIMEOUT."""
+    async def _restore_with_timeout(self, seconds: float = RESTORE_TIMEOUT) -> bool:
+        """Restore without waiting for the room's lock, giving up after `seconds`."""
         try:
-            return await asyncio.wait_for(self.async_restore(), RESTORE_TIMEOUT)
+            return await asyncio.wait_for(self.async_restore(), seconds)
         except TimeoutError:
             _LOGGER.error("%s: putting the TRV back timed out", self.name)
             self.restore_pending = True
@@ -972,9 +974,10 @@ class Room:
     async def async_shutdown(self) -> None:
         """Home Assistant is stopping: put the TRV back so it isn't left at 30 °C.
 
-        Best effort: if the TRV doesn't take it in time, the snapshot stays and the
-        restore happens at the next start, as before. Heating control takes over again
-        after the restart; a running séance ends.
+        Runs as a shutdown job, before Home Assistant stops any integration, so ZHA
+        is still up to carry the writes. Best effort: if the TRV doesn't take it in
+        time, the snapshot stays and the restore happens at the next start. Heating
+        control takes over again after the restart; a running séance ends.
         """
         self._stopping = True
         if self.owner is None:
@@ -982,7 +985,7 @@ class Room:
         seance = self.planner is not None
         self.planner = None
         self.decision = None
-        restored = await self._restore_with_timeout()
+        restored = await self._restore_with_timeout(SHUTDOWN_RESTORE_TIMEOUT)
         if seance:
             self.notify(
                 "Séance stopped: Home Assistant is shutting down. "
@@ -992,11 +995,13 @@ class Room:
                     else "Thermomancer puts the TRV back when Home Assistant starts again."
                 )
             )
-        _LOGGER.info(
-            "%s: %s at shutdown",
-            self.name,
-            "TRV handed back" if restored else "TRV not handed back yet, will retry at start",
-        )
+        if restored:
+            _LOGGER.info("%s: TRV handed back at shutdown", self.name)
+        else:
+            _LOGGER.warning(
+                "%s: TRV not handed back at shutdown (see above), will retry at start",
+                self.name,
+            )
 
     def notify(self, message: str, topic: str = "seance") -> None:
         """Show a persistent notification; one per room and topic."""
