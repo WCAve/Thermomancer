@@ -202,21 +202,22 @@ class ShadowScorer:
         """Forget all scores, for example after the model was reset."""
         self.errors.clear()
 
-    def stats(self) -> ShadowStats:
-        """Scores over the last 7 days."""
+    def stats(self, since: float | None = None) -> ShadowStats:
+        """Scores over the last 7 days, or only those from `since` on."""
+        errors = [e for e in self.errors if since is None or e[0] >= since]
 
         def rmse(horizon: int, col: int) -> float | None:
-            sq = [e[col] for e in self.errors if e[1] == horizon]
+            sq = [e[col] for e in errors if e[1] == horizon]
             return round(math.sqrt(sum(sq) / len(sq)), 3) if sq else None
 
-        days = (self.errors[-1][0] - self.errors[0][0]) / 86400 if len(self.errors) > 1 else 0.0
+        days = (errors[-1][0] - errors[0][0]) / 86400 if len(errors) > 1 else 0.0
         return ShadowStats(
             rmse_1h=rmse(H1, 2),
             rmse_3h=rmse(H3, 2),
             persistence_1h=rmse(H1, 3),
             persistence_3h=rmse(H3, 3),
-            scored_1h=sum(1 for e in self.errors if e[1] == H1),
-            scored_3h=sum(1 for e in self.errors if e[1] == H3),
+            scored_1h=sum(1 for e in errors if e[1] == H1),
+            scored_3h=sum(1 for e in errors if e[1] == H3),
             days=round(days, 2),
         )
 

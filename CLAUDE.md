@@ -30,6 +30,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `shadow.py`: shadow scoring and live forecasts, pure Python, unit-tested
   - `controller.py`: schedule, predictive planner, PI fallback and safety rules, pure Python, unit-tested
   - `climate.py`: the room thermostat entity and the `set_schedule` service
+  - `health.py`: rules for Repairs issues (drift, stale sensor, unavailable TRV), pure Python, unit-tested
 - `tests/`: pytest with `pytest-homeassistant-custom-component`
 - `.github/workflows/`: Hassfest, HACS validation, Ruff, pytest
 

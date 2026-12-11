@@ -14,6 +14,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -61,6 +62,7 @@ from .controller import (
     plan,
     targets,
 )
+from .health import ISSUE_DRIFT, HealthInput, evaluate
 from .model import H1, H3, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
 from .shadow import ShadowScorer, forecast
@@ -161,6 +163,9 @@ class Room:
         self.safety_rule: str | None = None
         self._pi = PIController()
         self._last_control: datetime | None = None
+        # Health
+        self.issues: set[str] = set()
+        self._trv_missing_since: datetime | None = None
         # Called after a séance ends, so the integration can learn from it.
         self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
@@ -379,6 +384,7 @@ class Room:
                 if self.control_active:
                     mode = f"control_{self.controller_kind or 'pi'}"
             self._shadow_minute(now, r)
+            self._check_health(now, r)
             self._record(
                 Sample(
                     room_id=self.id,
@@ -407,6 +413,62 @@ class Room:
             await self._end_seance("the séance is complete")
             return
         await self._write_valve(decision.valve, now)
+
+    # ------------------------------------------------------------------- health
+
+    def _check_health(self, now: datetime, r: Readings) -> None:
+        """Open or close this room's Repairs issues."""
+        get = self.hass.states.get
+        missing = any(
+            (st := get(e)) is None or st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+            for e in (self.trv, self.valve_opening)
+        )
+        if not missing:
+            self._trv_missing_since = None
+        elif self._trv_missing_since is None:
+            self._trv_missing_since = now
+        missing_minutes = (
+            (now - self._trv_missing_since).total_seconds() / 60 if self._trv_missing_since else 0
+        )
+        fit = self.model
+        recent = self.shadow.stats(since=now.timestamp() - 86400)
+        wanted = evaluate(
+            HealthInput(
+                model_usable=fit is not None and fit.usable,
+                validated_rmse_3h=fit.rmse_3h if fit is not None else None,
+                recent_rmse_3h=recent.rmse_3h,
+                recent_scored_3h=recent.scored_3h,
+                room_stale=r.room_stale,
+                trv_missing_minutes=missing_minutes,
+            ),
+            self.issues,
+        )
+        for key, placeholders in wanted.items():
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"{key}_{self.id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=key,
+                translation_placeholders={"room": self.name, **placeholders},
+            )
+            if key == ISSUE_DRIFT and key not in self.issues:
+                self.notify(
+                    f"The model for {self.name} has stopped predicting well: 3-hour errors "
+                    f"over the last day are {placeholders['error']} °C. Something changed in "
+                    "the room or the season. A séance will help it relearn.",
+                    topic="drift",
+                )
+        for key in self.issues - wanted.keys():
+            ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{self.id}")
+        self.issues = set(wanted)
+
+    def clear_issues(self) -> None:
+        """Remove this room's issues, for example when Thermomancer unloads."""
+        for key in self.issues:
+            ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{self.id}")
+        self.issues = set()
 
     # ------------------------------------------------------------------ control
 

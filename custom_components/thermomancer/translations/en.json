@@ -173,5 +173,19 @@
     "invalid_schedule": {
       "message": "That schedule can't be used: {error}."
     }
+  },
+  "issues": {
+    "model_drift": {
+      "title": "{room}: the room model has drifted",
+      "description": "Over the last day, Thermomancer's 3-hour predictions for {room} were off by {error} °C on average, more than the {threshold} °C it allows. Something changed: furniture, a window left ajar, the season. Run a séance in {room} so the model can relearn. This issue clears by itself once predictions are good again."
+    },
+    "sensor_stale": {
+      "title": "{room}: room temperature sensor not reporting",
+      "description": "The temperature sensor for {room} hasn't reported for an hour. Séances stop and comfort control holds the valve at 30% until it's back. Check the sensor's battery and connection. This issue clears by itself."
+    },
+    "trv_unavailable": {
+      "title": "{room}: radiator thermostat unavailable",
+      "description": "The TRV or its valve entity for {room} has been unavailable for {minutes} minutes, so Thermomancer can't read or move the valve. Check the TRV's battery and Zigbee connection. This issue clears by itself."
+    }
   }
 }

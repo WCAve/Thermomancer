@@ -13,6 +13,7 @@ All notable changes to Thermomancer are documented here. The format follows
 - A thermostat per room with comfort, eco and away presets, a weekly schedule (default: comfort from 07:00, eco from 23:00; change it with the `thermomancer.set_schedule` service) and manual overrides that last until the next schedule change.
 - Comfort control: a predictive planner that looks 6 hours ahead and pre-heats for the schedule, with a PI fallback while the model isn't confident. Safety rules always win: frost protection, a hard maximum, an open window closes the valve, and a stale room sensor holds the valve at 30%. It only drives the valve when the room's *Comfort control* option is on, the model has passed a week of shadow mode, and the thermostat is set to Heat. Any outside change to the valve switches it off and puts the TRV back. A séance takes precedence and control resumes after it.
 - Room settings: comfort and eco temperatures, and the *Comfort control* option (off by default).
+- Repairs issues per room, which clear themselves: the model has drifted (the last day's 3-hour error is above twice its validated error, at least 0.4 °C; also sends a notification suggesting a séance), the room temperature sensor hasn't reported for an hour, and the TRV or its valve entity has been unavailable for 30 minutes.
 
 ## [0.2.0]
 
