@@ -1,0 +1,122 @@
+"""Observation store: pruning and recovery from a damaged file."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from custom_components.thermomancer.store import ObservationStore, Sample
+
+DAY = 86400.0
+NOW = 1_800_000_000.0  # a multiple of 300
+
+
+def _minutes(room: str, start: float, n: int, mode: str = "observe", t: float = 20.0):
+    return [
+        Sample(room, start + 60 * i, t + i * 0.1, 30.0, 5.0, 50.0, None, False, mode)
+        for i in range(n)
+    ]
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> ObservationStore:
+    db = ObservationStore(tmp_path / "observations.db")
+    assert db.open() is None
+    yield db
+    db.close()
+
+
+def test_old_minutes_are_merged_into_five_minute_rows(store: ObservationStore) -> None:
+    old = NOW - 100 * DAY
+    store.add(_minutes("a", old, 10) + _minutes("a", NOW - DAY, 10))
+    result = store.prune(NOW, minute_days=90, seance_days=365, keep_days=730)
+    assert result.merged_minutes == 10
+    assert result.merged_rows == 2
+    rows = store.fetch("a", 0)
+    merged = [r for r in rows if r.ts < NOW - 90 * DAY]
+    assert [r.ts for r in merged] == [old, old + 300]
+    assert merged[0].t_room == pytest.approx(20.2)  # mean of 20.0 .. 20.4
+    assert merged[0].mode == "observe"
+    assert len([r for r in rows if r.ts >= NOW - 90 * DAY]) == 10  # recent minutes untouched
+
+
+def test_seance_minutes_are_kept_longer(store: ObservationStore) -> None:
+    old = NOW - 200 * DAY
+    store.add(_minutes("a", old, 5, mode="seance_experimenting"))
+    store.prune(NOW, minute_days=90, seance_days=365, keep_days=730)
+    assert len(store.fetch("a", 0)) == 5
+    later = NOW + 200 * DAY
+    store.prune(later, minute_days=90, seance_days=365, keep_days=730)
+    rows = store.fetch("a", 0)
+    assert len(rows) == 1
+    assert rows[0].mode == "seance_experimenting"
+
+
+def test_a_step_with_a_seance_minute_waits_and_is_marked_mixed(store: ObservationStore) -> None:
+    old = NOW - 200 * DAY
+    store.add(_minutes("a", old, 3) + _minutes("a", old + 180, 2, mode="seance_recovering"))
+    store.prune(NOW, minute_days=90, seance_days=365, keep_days=730)
+    assert len(store.fetch("a", 0)) == 5
+    store.prune(NOW + 200 * DAY, minute_days=90, seance_days=365, keep_days=730)
+    rows = store.fetch("a", 0)
+    assert len(rows) == 1
+    assert rows[0].mode == "mixed"
+
+
+def test_a_window_minute_marks_the_merged_row(store: ObservationStore) -> None:
+    old = NOW - 100 * DAY
+    samples = _minutes("a", old, 5)
+    samples[2] = Sample("a", old + 120, 20.0, 30.0, 5.0, 50.0, None, True, "observe")
+    store.add(samples)
+    store.prune(NOW, minute_days=90, seance_days=365, keep_days=730)
+    assert store.fetch("a", 0)[0].window_open is True
+
+
+def test_rows_past_the_retention_are_deleted(store: ObservationStore) -> None:
+    store.add(_minutes("a", NOW - 800 * DAY, 5) + _minutes("a", NOW - DAY, 5))
+    result = store.prune(NOW, minute_days=90, seance_days=365, keep_days=730)
+    assert result.deleted == 1  # the merged old row
+    assert all(r.ts > NOW - 730 * DAY for r in store.fetch("a", 0))
+
+
+def test_keep_forever_deletes_nothing(store: ObservationStore) -> None:
+    store.add(_minutes("a", NOW - 3000 * DAY, 5))
+    result = store.prune(NOW, minute_days=90, seance_days=365, keep_days=None)
+    assert result.deleted == 0
+    assert len(store.fetch("a", 0)) == 1
+
+
+def test_pruning_picks_up_where_it_stopped(store: ObservationStore) -> None:
+    store.add(_minutes("a", NOW - 100 * DAY, 10))
+    store.prune(NOW, minute_days=90, seance_days=365, keep_days=730)
+    again = store.prune(NOW + 60, minute_days=90, seance_days=365, keep_days=730)
+    assert again.merged_minutes == 0
+    assert len(store.fetch("a", 0)) == 2
+    # Minutes that only now pass 90 days are merged the next night.
+    store.add(_minutes("a", NOW - 89.5 * DAY, 5))
+    later = store.prune(NOW + DAY, minute_days=90, seance_days=365, keep_days=730)
+    assert later.merged_minutes == 5
+
+
+def test_rooms_are_merged_separately(store: ObservationStore) -> None:
+    old = NOW - 100 * DAY
+    store.add(_minutes("a", old, 5, t=18.0) + _minutes("b", old, 5, t=22.0))
+    store.prune(NOW, minute_days=90, seance_days=365, keep_days=730)
+    assert store.fetch("a", 0)[0].t_room == pytest.approx(18.2)
+    assert store.fetch("b", 0)[0].t_room == pytest.approx(22.2)
+
+
+def test_a_damaged_database_is_moved_aside(tmp_path: Path) -> None:
+    path = tmp_path / "observations.db"
+    path.write_bytes(b"this is not a database" * 100)
+    db = ObservationStore(path)
+    moved = db.open()
+    try:
+        assert moved is not None
+        assert moved.exists()
+        assert moved.read_bytes().startswith(b"this is not")
+        db.add(_minutes("a", NOW, 3))
+        assert len(db.fetch("a", 0)) == 3
+    finally:
+        db.close()

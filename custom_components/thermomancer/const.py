@@ -12,6 +12,7 @@ SUBENTRY_ROOM: Final = "room"
 
 # Hub options
 CONF_OUTDOOR_SENSOR: Final = "outdoor_sensor"
+CONF_KEEP_DAYS: Final = "keep_days"
 
 # Room options
 CONF_NAME: Final = "name"
@@ -71,3 +72,13 @@ LEARNED_LEAD_MAX: Final = 360
 
 STORAGE_DIR: Final = "thermomancer"
 DB_FILENAME: Final = "observations.db"
+
+# Pruning, nightly after learning. Minutes are kept as they are this long (the model
+# only reads LEARN_WINDOW), 5-minute steps with a séance minute in them longer, and
+# then merged into one row per 5 minutes. Rows older than keep_days are deleted.
+KEEP_DAYS_OPTIONS: Final = ("365", "730", "1825", "0")  # 0: keep everything
+DEFAULT_KEEP_DAYS: Final = 730
+MINUTE_DAYS: Final = 90
+SEANCE_MINUTE_DAYS: Final = 365
+# Samples held in memory while the database can't be written (one day of 10 rooms).
+MAX_PENDING_SAMPLES: Final = 14400

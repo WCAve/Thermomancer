@@ -58,12 +58,13 @@ def segments(rows: Sequence[Row]) -> list[dict[str, Any]]:
     """Runs of the same séance or control mode: {start, end, mode, minutes}."""
     out: list[dict[str, Any]] = []
     for row in rows:
-        if row.mode == "observe":
+        if row.mode in ("observe", "mixed"):
             continue
         last = out[-1] if out else None
         if last and last["mode"] == row.mode and row.ts - last["end"] <= GAP_SECONDS:
+            # Old data is merged into 5-minute rows, so count the time, not the rows.
+            last["minutes"] += max(1, round((row.ts - last["end"]) / 60))
             last["end"] = row.ts
-            last["minutes"] += 1
         else:
             out.append({"start": row.ts, "end": row.ts, "mode": row.mode, "minutes": 1})
     return out

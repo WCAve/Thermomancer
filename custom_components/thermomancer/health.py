@@ -12,10 +12,21 @@ DRIFT_FACTOR = 2.0
 DRIFT_CLEAR = 0.8
 # A TRV or valve entity unavailable this long is a problem.
 DEVICE_MISSING_MINUTES = 30
+# Valve writes failing for this many minutes in a row is a problem.
+WRITE_FAIL_MINUTES = 5
+# Held at the frost backstop, the TRV must read at least this far above its setpoint,
+# or it may open the valve by itself.
+TRV_MARGIN = 2.0
 
 ISSUE_DRIFT = "model_drift"
 ISSUE_SENSOR = "sensor_stale"
 ISSUE_TRV = "trv_unavailable"
+ISSUE_WRITES = "valve_writes_failing"
+ISSUE_OFFSET = "trv_offset"
+ISSUE_EXTERNAL = "trv_external_sensor"
+ISSUE_READS_LOW = "trv_reads_low"
+# Issues with a Fix button that changes a TRV setting.
+TRV_SETTING_ISSUES = (ISSUE_OFFSET, ISSUE_EXTERNAL)
 
 
 @dataclass(frozen=True)
@@ -28,6 +39,14 @@ class HealthInput:
     recent_scored_3h: int
     room_stale: bool
     trv_missing_minutes: float
+    write_failures: int = 0  # minutes in a row a valve write failed
+    write_error: str | None = None
+    # TRV settings that fight the frost backstop; None when not known or not relevant.
+    trv_offset: float | None = None
+    trv_external_sensor: bool = False
+    # While held at the frost backstop: the TRV's own reading and its setpoint.
+    trv_reading: float | None = None
+    trv_setpoint: float | None = None
 
 
 def drift_threshold(validated_rmse_3h: float | None) -> float:
@@ -54,4 +73,22 @@ def evaluate(h: HealthInput, active: set[str]) -> dict[str, dict[str, str]]:
         issues[ISSUE_SENSOR] = {}
     if h.trv_missing_minutes >= DEVICE_MISSING_MINUTES:
         issues[ISSUE_TRV] = {"minutes": f"{h.trv_missing_minutes:.0f}"}
+    if h.write_failures >= WRITE_FAIL_MINUTES:
+        issues[ISSUE_WRITES] = {
+            "minutes": str(h.write_failures),
+            "error": h.write_error or "no reason given",
+        }
+    if h.trv_offset is not None and abs(h.trv_offset) >= 0.05:
+        issues[ISSUE_OFFSET] = {"offset": f"{h.trv_offset:g}"}
+    if h.trv_external_sensor:
+        issues[ISSUE_EXTERNAL] = {}
+    if (
+        h.trv_reading is not None
+        and h.trv_setpoint is not None
+        and h.trv_reading < h.trv_setpoint + TRV_MARGIN
+    ):
+        issues[ISSUE_READS_LOW] = {
+            "reading": f"{h.trv_reading:g}",
+            "setpoint": f"{h.trv_setpoint:g}",
+        }
     return issues

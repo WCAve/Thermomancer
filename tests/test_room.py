@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -40,6 +41,7 @@ class FakeHome:
         self.hass = hass
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
         self.drop_writes = False  # simulate a device that ignores writes
+        self.fail: set[str] = set()  # entities whose writes raise, like a Zigbee timeout
         hass.states.async_set("sensor.room_temp", "20.0")
         hass.states.async_set("sensor.pc_power", "150")
         hass.states.async_set("binary_sensor.window", "off")
@@ -84,6 +86,8 @@ class FakeHome:
                 # Every test checks this: Thermomancer must never switch a TRV off.
                 raise AssertionError(f"Thermomancer switched the TRV off: {service} {data}")
             self.calls.append((domain, service, data))
+            if entity_id in self.fail:
+                raise HomeAssistantError(f"Failed to write {entity_id}: delivery timed out")
             if self.drop_writes:
                 return None
             state = self.hass.states.get(entity_id)

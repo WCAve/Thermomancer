@@ -5,13 +5,21 @@
         "title": "Thermomancer",
         "description": "Stel Thermomancer in, de zelflerende thermostaat. Na de installatie voeg je kamers toe.",
         "data": {
-          "outdoor_sensor": "Buitentemperatuursensor"
+          "outdoor_sensor": "Buitentemperatuursensor",
+          "keep_days": "Metingen bewaren"
+        },
+        "data_description": {
+          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten (seancemetingen na een jaar) en hierna verwijderd. Het model leest alleen de laatste 60 dagen."
         }
       },
       "reconfigure": {
         "title": "Thermomancer-instellingen",
         "data": {
-          "outdoor_sensor": "Buitentemperatuursensor"
+          "outdoor_sensor": "Buitentemperatuursensor",
+          "keep_days": "Metingen bewaren"
+        },
+        "data_description": {
+          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten (seancemetingen na een jaar) en hierna verwijderd. Het model leest alleen de laatste 60 dagen."
         }
       }
     },
@@ -202,6 +210,56 @@
     "trv_unavailable": {
       "title": "{room}: radiatorthermostaat niet beschikbaar",
       "description": "De TRV of zijn klepentiteit voor {room} is al {minutes} minuten niet beschikbaar, dus Thermomancer kan de klep niet lezen of verzetten. Controleer de batterij en Zigbee-verbinding van de TRV. Deze melding verdwijnt vanzelf."
+    },
+    "valve_writes_failing": {
+      "title": "{room}: de TRV neemt geen klepstanden aan",
+      "description": "Thermomancer kon de klep van {room} al {minutes} minuten niet zetten: {error}. Hij blijft het elke minuut proberen, maar de klep blijft staan waar hij stond tot het lukt. Controleer de batterij en de Zigbee-verbinding van de TRV. Deze melding verdwijnt vanzelf."
+    },
+    "trv_offset": {
+      "title": "{room}: de TRV heeft een temperatuurcorrectie",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{room}: de TRV heeft een temperatuurcorrectie",
+            "description": "De TRV van {room} heeft een temperatuurcorrectie van {offset} °C, waarschijnlijk overgebleven van een andere thermostaatintegratie. Thermomancer houdt de TRV op 7 °C als vorstbeveiliging, dus door een negatieve correctie kan de TRV denken dat het vriest en de klep zelf helemaal openzetten. Bevestig om de correctie op 0 te zetten."
+          }
+        },
+        "abort": {
+          "room_gone": "Deze kamer bestaat niet meer.",
+          "trv_refused": "De TRV nam de wijziging niet aan. Controleer of hij online is en probeer het opnieuw.",
+          "setting_gone": "De instelling is niet meer te vinden op de TRV."
+        }
+      }
+    },
+    "trv_external_sensor": {
+      "title": "{room}: de TRV gebruikt een externe temperatuursensor",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{room}: de TRV gebruikt een externe temperatuursensor",
+            "description": "De TRV van {room} leest zijn temperatuur uit een externe waarde in plaats van zijn eigen sensor. Thermomancer werkt die waarde niet bij, dus als hij verouderd raakt kan de TRV denken dat het vriest en de klep zelf helemaal openzetten. Bevestig om de externe sensor uit te zetten."
+          }
+        },
+        "abort": {
+          "room_gone": "Deze kamer bestaat niet meer.",
+          "trv_refused": "De TRV nam de wijziging niet aan. Controleer of hij online is en probeer het opnieuw.",
+          "setting_gone": "De instelling is niet meer te vinden op de TRV."
+        }
+      }
+    },
+    "trv_reads_low": {
+      "title": "{room}: de TRV kan de klep zelf openzetten",
+      "description": "De TRV van {room} meet {reading} °C, dicht bij de {setpoint} °C waarop Thermomancer hem houdt. Daaronder zet de TRV de klep zelf helemaal open en verliest Thermomancer de controle. Als het echt zo koud is in de kamer, is dat de vorstbeveiliging die werkt; anders controleer de temperatuurcorrectie en de externe sensor van de TRV. Deze melding verdwijnt vanzelf."
+    }
+  },
+  "selector": {
+    "keep_days": {
+      "options": {
+        "365": "1 jaar",
+        "730": "2 jaar",
+        "1825": "5 jaar",
+        "0": "Altijd"
+      }
     }
   }
 }

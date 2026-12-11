@@ -3,16 +3,26 @@
 Kept separate from Home Assistant's recorder so the learning data survives
 recorder purges and stays in a shape the model fitter can read directly.
 All database work runs in the executor.
+
+Pruning keeps it from growing forever: minutes are merged into 5-minute rows once
+they are older than the model ever reads, séance minutes a while later, and
+everything past the retention period is deleted.
 """
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
+import time
 from dataclasses import astuple, dataclass
 from pathlib import Path
 
 from .model import Row
+
+_LOGGER = logging.getLogger(__name__)
+
+STEP = 300  # seconds in a merged row
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples (
@@ -27,7 +37,20 @@ CREATE TABLE IF NOT EXISTS samples (
     mode TEXT,
     PRIMARY KEY (room_id, ts)
 );
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value REAL NOT NULL
+);
 """
+
+
+@dataclass(frozen=True)
+class PruneResult:
+    """What one pruning pass did."""
+
+    merged_minutes: int  # minute rows merged away
+    merged_rows: int  # 5-minute rows written in their place
+    deleted: int  # rows past the retention period
 
 
 @dataclass(frozen=True)
@@ -55,14 +78,48 @@ class ObservationStore:
         # One connection shared by executor threads: serialise every use of it.
         self._lock = threading.Lock()
 
-    def open(self) -> None:
-        """Create the folder, the file and the table."""
+    def open(self) -> Path | None:
+        """Create the folder, the file and the tables.
+
+        A file SQLite can't read is moved aside and a fresh one started, so a corrupt
+        database costs the history but never stops Thermomancer from loading. Returns
+        where the damaged file went, or None.
+        """
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:
-            self._conn = sqlite3.connect(self._path, check_same_thread=False, timeout=10)
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.executescript(SCHEMA)
-            self._conn.commit()
+            try:
+                self._conn = self._connect()
+                return None
+            except sqlite3.DatabaseError as err:
+                if self._conn is not None:
+                    self._conn.close()
+                    self._conn = None
+                moved = self._path.with_name(
+                    f"{self._path.stem}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}{self._path.suffix}"
+                )
+                _LOGGER.error(
+                    "The observation database is unreadable (%s); moving it to %s and "
+                    "starting a new one",
+                    err,
+                    moved,
+                )
+                self._path.rename(moved)
+                for suffix in ("-wal", "-shm"):
+                    side = self._path.with_name(self._path.name + suffix)
+                    if side.exists():
+                        side.rename(moved.with_name(moved.name + suffix))
+                self._conn = self._connect()
+                return moved
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._path, check_same_thread=False, timeout=10)
+        self._conn = conn
+        conn.execute("PRAGMA journal_mode=WAL")
+        if (result := conn.execute("PRAGMA quick_check").fetchone()[0]) != "ok":
+            raise sqlite3.DatabaseError(f"quick_check: {result}")
+        conn.executescript(SCHEMA)
+        conn.commit()
+        return conn
 
     def close(self) -> None:
         """Close the connection."""
@@ -112,3 +169,89 @@ class ObservationStore:
                 Row(ts, t_room, t_rad, t_out, valve, power, bool(window), mode or "")
                 for ts, t_room, t_rad, t_out, valve, power, window, mode in cur.fetchall()
             ]
+
+    # ------------------------------------------------------------------ pruning
+
+    def _meta(self, key: str) -> float:
+        assert self._conn is not None
+        row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return float(row[0]) if row else 0.0
+
+    def prune(
+        self, now: float, minute_days: float, seance_days: float, keep_days: float | None
+    ) -> PruneResult:
+        """Merge old minutes into 5-minute rows and delete what is past `keep_days`.
+
+        Ordinary minutes are merged once they are `minute_days` old, 5-minute steps
+        holding a séance minute only at `seance_days`. `keep_days` None keeps
+        everything. Each pass picks up where the last stopped, so it stays quick.
+        """
+        minute_cut = _align(now - minute_days * 86400)
+        seance_cut = _align(now - seance_days * 86400)
+        with self._lock:
+            if self._conn is None:
+                return PruneResult(0, 0, 0)
+            merged_minutes = merged_rows = 0
+            for key, cut, seance in (
+                ("merged_until", minute_cut, False),
+                ("seance_merged_until", seance_cut, True),
+            ):
+                start = self._meta(key)
+                if cut <= start:
+                    continue
+                gone, written = self._merge(start, cut, seance)
+                merged_minutes += gone
+                merged_rows += written
+                self._conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, float(cut)))
+            deleted = 0
+            if keep_days is not None:
+                cur = self._conn.execute(
+                    "DELETE FROM samples WHERE ts < ?", (now - keep_days * 86400,)
+                )
+                deleted = cur.rowcount
+            self._conn.commit()
+            return PruneResult(merged_minutes, merged_rows, deleted)
+
+    def _merge(self, start: float, end: float, seance: bool) -> tuple[int, int]:
+        """Merge the 5-minute steps in [start, end) with (or without) a séance minute."""
+        assert self._conn is not None
+        cur = self._conn.execute(
+            "SELECT room_id, ts, t_room, t_radiator, t_outdoor, valve, heat_power, "
+            "window_open, mode FROM samples WHERE ts >= ? AND ts < ? ORDER BY room_id, ts",
+            (start, end),
+        )
+        groups: dict[tuple[str, int], list[tuple]] = {}
+        for row in cur.fetchall():
+            groups.setdefault((row[0], int(row[1] // STEP)), []).append(row)
+        gone = written = 0
+        for (room_id, step), rows in groups.items():
+            has_seance = any((r[8] or "").startswith("seance") for r in rows)
+            if has_seance != seance:
+                continue
+            ts0 = float(step * STEP)
+            if len(rows) == 1 and rows[0][1] == ts0:
+                continue  # already a merged row
+            merged = (
+                room_id,
+                ts0,
+                *(_mean([r[i] for r in rows]) for i in range(2, 7)),
+                int(any(r[7] for r in rows)),
+                rows[0][8] if len({r[8] for r in rows}) == 1 else "mixed",
+            )
+            self._conn.execute(
+                "DELETE FROM samples WHERE room_id = ? AND ts >= ? AND ts < ?",
+                (room_id, ts0, ts0 + STEP),
+            )
+            self._conn.execute("INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", merged)
+            gone += len(rows)
+            written += 1
+        return gone, written
+
+
+def _align(ts: float) -> float:
+    return float(int(ts // STEP) * STEP)
+
+
+def _mean(values: list[float | None]) -> float | None:
+    vals = [v for v in values if v is not None]
+    return sum(vals) / len(vals) if vals else None

@@ -1,8 +1,8 @@
 """Thermomancer: a self-learning thermostat for Home Assistant.
 
-This version records observations for every configured room, runs séance mode on
-request and learns a model of each room from what it recorded. It does not regulate
-rooms by itself yet.
+It records every configured room each minute, heats it (PI control, then the
+predictive planner), runs séances on request, learns a model of each room nightly
+and prunes old recordings.
 """
 
 from __future__ import annotations
@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HassJob, HomeAssistant, callback
@@ -25,12 +27,17 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_KEEP_DAYS,
     CONF_OUTDOOR_SENSOR,
     DB_FILENAME,
+    DEFAULT_KEEP_DAYS,
     DOMAIN,
     LEARN_HOUR,
     LEARN_MINUTE,
     LEARN_WINDOW,
+    MAX_PENDING_SAMPLES,
+    MINUTE_DAYS,
+    SEANCE_MINUTE_DAYS,
     STORAGE_DIR,
     SUBENTRY_ROOM,
     TICK_INTERVAL,
@@ -65,6 +72,7 @@ class ThermomancerData:
     pending: list[Sample] = field(default_factory=list)
     tick: Callable[[datetime], Awaitable[None]] | None = None
     learn: Callable[[Room], Awaitable[ModelFit | None]] | None = None
+    nightly: Callable[[], Awaitable[None]] | None = None
     learn_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -77,7 +85,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     entry.runtime_data = data
 
     db = ObservationStore(Path(hass.config.path(STORAGE_DIR, DB_FILENAME)))
-    await hass.async_add_executor_job(db.open)
+    if (moved := await hass.async_add_executor_job(db.open)) is not None:
+        persistent_notification.async_create(
+            hass,
+            f"The observation database couldn't be read, so Thermomancer moved it to "
+            f"`{moved}` and started a new one. Heating carries on, but the rooms learn "
+            "again from scratch. You can delete the old file once you don't need it.",
+            title="Thermomancer",
+            notification_id=f"{DOMAIN}_database_recovered",
+        )
     data.store = db
 
     state_store: Store = Store(hass, STATE_VERSION, f"{DOMAIN}.{entry.entry_id}.state")
@@ -146,9 +162,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
                 await room.async_tick(dt_util.now())
             except Exception:
                 _LOGGER.exception("%s: tick failed", room.name)
-        if data.pending:
-            batch, data.pending[:] = list(data.pending), []
-            await hass.async_add_executor_job(db.add, batch)
+        await _flush()
 
     data.tick = _tick
 
@@ -174,9 +188,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         _LOGGER.info("Shutdown hand-back took %.1f s", time.monotonic() - started)
 
     async def _flush() -> None:
-        if data.pending:
-            batch, data.pending[:] = list(data.pending), []
+        if not data.pending:
+            return
+        batch, data.pending[:] = list(data.pending), []
+        try:
             await hass.async_add_executor_job(db.add, batch)
+        except sqlite3.Error as err:
+            # Locked or full: keep the minutes and try again next time, within limits.
+            _LOGGER.warning("Couldn't write %d samples (%s), will retry", len(batch), err)
+            data.pending[:0] = batch
+            del data.pending[: max(0, len(data.pending) - MAX_PENDING_SAMPLES)]
 
     async def _learn(room: Room) -> ModelFit | None:
         """Refit one room's model from its stored history, off the event loop."""
@@ -200,9 +221,34 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
 
     data.learn = _learn
 
+    async def _prune() -> None:
+        """Merge and delete old recordings, off the event loop."""
+        keep = int(entry.data.get(CONF_KEEP_DAYS, DEFAULT_KEEP_DAYS))
+        async with data.learn_lock:
+            await _flush()
+            try:
+                result = await hass.async_add_executor_job(
+                    db.prune, time.time(), MINUTE_DAYS, SEANCE_MINUTE_DAYS, keep or None
+                )
+            except sqlite3.Error:
+                _LOGGER.exception("Pruning the observation database failed")
+                return
+        _LOGGER.info(
+            "Pruned: %d minutes merged into %d rows, %d old rows deleted",
+            result.merged_minutes,
+            result.merged_rows,
+            result.deleted,
+        )
+
     async def _learn_all(*_: object) -> None:
         for room in list(data.rooms.values()):
             await _learn(room)
+
+    async def _nightly(*_: object) -> None:
+        await _learn_all()
+        await _prune()
+
+    data.nightly = _nightly
 
     def _after_seance(room: Room) -> Callable[[], None]:
         async def learn_and_report() -> None:
@@ -223,7 +269,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
 
     entry.async_create_background_task(hass, _learn_all(), f"{DOMAIN}_learn_startup")
     entry.async_on_unload(
-        async_track_time_change(hass, _learn_all, hour=LEARN_HOUR, minute=LEARN_MINUTE, second=0)
+        async_track_time_change(hass, _nightly, hour=LEARN_HOUR, minute=LEARN_MINUTE, second=0)
     )
     entry.async_on_unload(async_track_time_interval(hass, _tick, TICK_INTERVAL))
     entry.async_on_unload(async_track_time_interval(hass, _watchdog, TICK_INTERVAL))
@@ -311,7 +357,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
         await data.state_store.async_save(_state(data))
     if data.store is not None:
         if data.pending:
-            await hass.async_add_executor_job(data.store.add, list(data.pending))
+            with contextlib.suppress(sqlite3.Error):
+                await hass.async_add_executor_job(data.store.add, list(data.pending))
         await hass.async_add_executor_job(data.store.close)
     return unloaded
 
