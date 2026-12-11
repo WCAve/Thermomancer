@@ -98,7 +98,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         if back_by := room_saved.get("back_by"):
             room.back_by = dt_util.parse_datetime(back_by)
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
-        room.hvac_on = bool(room_saved.get("hvac_on", False))
+        room.hvac_on = bool(room_saved.get("hvac_on", True))
+        room.resume_target = room_saved.get("resume_target")
+        room.control_stopped = room_saved.get("control_stopped")
         room.learn_since = float(room_saved.get("learn_since", 0.0))
         if (entries := room_saved.get("schedule")) is not None:
             try:
@@ -211,6 +213,8 @@ def _state(data: ThermomancerData) -> dict:
             "back_by": room.back_by.isoformat() if room.back_by else None,
             "shadow": room.shadow.as_dict(),
             "hvac_on": room.hvac_on,
+            "resume_target": room.resume_target,
+            "control_stopped": room.control_stopped,
             "learn_since": room.learn_since,
             "schedule": [e.as_dict() for e in room.schedule.entries],
             "override_target": room.override_target,

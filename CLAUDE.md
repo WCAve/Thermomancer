@@ -13,10 +13,13 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   comfort control the user switched on. Either way a snapshot is persisted first and
   restored on stop, unload, restart, stale sensors (séance) or any outside change to the
   valve. Thermomancer never controls other thermostat integrations (such as Versatile
-  Thermostat); the user disables those by hand. Comfort control stays off until the
-  model has passed a week of shadow mode, and then sits behind an explicit per-room
-  option (`control_enabled`) plus the room thermostat set to Heat. A séance takes
-  precedence over comfort control.
+  Thermostat); the user disables those by hand. Comfort control sits behind an explicit
+  per-room option (`control_enabled`). It starts with the PI controller; the predictive
+  planner is only used once the model has passed a week of shadow mode. The thermostat's
+  Off holds `comfort_min`. A séance takes precedence over comfort control.
+- Never send `hvac_mode: off` (or `turn_off`) to a TRV, anywhere: Sonoff TRVZBs then
+  ignore valve writes and may heat by themselves. `Room._call` turns such calls into the
+  TRV's lowest setpoint, and the test FakeHome fails any test that tries.
 - Heavy numeric work (model fits, planning) runs in the executor, never on the event loop.
 - Keep `strings.json`, `translations/en.json` and `translations/nl.json` in sync.
 
@@ -29,7 +32,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `model.py`: room model fit, validation and prediction, numpy only (no HA imports), unit-tested
   - `shadow.py`: shadow scoring and live forecasts, pure Python, unit-tested
   - `controller.py`: schedule, predictive planner, PI fallback and safety rules, pure Python, unit-tested
-  - `climate.py`: the room thermostat entity and the `set_schedule` service
+  - `climate.py`: the room thermostat entity and the `set_schedule` and `reset_model` services
   - `history.py`: downsampling, segments and gaps for charts, CSV export, pure Python, unit-tested
   - `websocket_api.py`: `thermomancer/rooms`, `thermomancer/history`, `thermomancer/export` for the frontend
   - `frontend/`: card, panel and shared chart code (plain JS modules, no build step), registered by `frontend/__init__.py`

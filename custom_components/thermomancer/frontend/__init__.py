@@ -12,6 +12,7 @@ from ..const import DOMAIN
 URL_BASE = "/thermomancer_static"
 PANEL_URL = "thermomancer"
 CARD = "thermomancer-card.js"
+THERMOSTAT_CARD = "thermomancer-thermostat-card.js"
 PANEL = "thermomancer-panel.js"
 _REGISTERED = f"{DOMAIN}_frontend_registered"
 
@@ -26,7 +27,8 @@ async def async_setup_frontend(hass: HomeAssistant, version: str) -> None:
         if "frontend" in hass.config.components:
             from homeassistant.components.frontend import add_extra_js_url
 
-            add_extra_js_url(hass, f"{URL_BASE}/{CARD}?v={version}")
+            for card in (CARD, THERMOSTAT_CARD):
+                add_extra_js_url(hass, f"{URL_BASE}/{card}?v={version}")
         hass.data[_REGISTERED] = True
 
     if "frontend" in hass.config.components:

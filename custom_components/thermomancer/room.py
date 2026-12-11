@@ -161,7 +161,12 @@ class Room:
         self.forecast_1h: float | None = None
         self.forecast_3h: float | None = None
         # Comfort control
-        self.hvac_on = False
+        # Heat follows the schedule; "off" holds the room at comfort_min. The
+        # TRV itself is never switched off (Sonoff TRVZBs misbehave after that).
+        self.hvac_on = True
+        self.resume_target: float | None = None
+        # Set when control stopped itself (an outside change); cleared by the user.
+        self.control_stopped: str | None = None
         self.schedule = Schedule()
         self.override_target: float | None = None
         self.override_until: datetime | None = None
@@ -221,8 +226,8 @@ class Room:
         """Why comfort control can't run now, or None."""
         if not self.control_enabled:
             return "control_not_enabled"
-        if not self.shadow_passed:
-            return "shadow_not_passed"
+        if self.control_stopped is not None:
+            return "control_stopped"
         if self.planner is not None:
             return "seance_running"
         return None
@@ -230,7 +235,9 @@ class Room:
     # ----------------------------------------------------------------- schedule
 
     def target_at(self, when: datetime) -> float:
-        """Target temperature at a moment: a manual override, else the schedule."""
+        """Target temperature at a moment: off, a manual override, else the schedule."""
+        if not self.hvac_on:
+            return self.comfort_min
         if self.override_until is not None and when < self.override_until:
             assert self.override_target is not None
             return self.override_target
@@ -245,6 +252,8 @@ class Room:
     def current_preset(self) -> str | None:
         """The schedule's preset now, or None during a manual override."""
         now = dt_util.now()
+        if not self.hvac_on:
+            return None
         if self.override_until is not None and now < self.override_until:
             return None
         return self.schedule.preset_at(now)
@@ -519,6 +528,7 @@ class Room:
             fit is not None
             and fit.usable
             and fit.confidence >= PLANNER_MIN_CONFIDENCE
+            and self.shadow_passed
             and r.t_radiator is not None
         ):
             inp = PlanInput(
@@ -547,20 +557,28 @@ class Room:
         return self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
 
     async def async_set_hvac(self, on: bool) -> None:
-        """Switch comfort control on or off. Raises ValueError when it isn't allowed."""
-        if on:
-            blocked = self.control_blocked()
-            if blocked is not None and blocked != "seance_running":
-                raise ValueError(blocked)
+        """Heat (follow the schedule) or off (hold comfort_min). Raises ValueError if not allowed.
+
+        Off remembers the target, and Heat brings it back. Either one also restarts
+        control that stopped itself after an outside change.
+        """
+        if on and not self.control_enabled:
+            raise ValueError("control_not_enabled")
         async with self._busy:
+            if not on and self.hvac_on:
+                self.resume_target = self.current_target
             self.hvac_on = on
+            self.control_stopped = None
+            if on and self.resume_target is not None:
+                target, self.resume_target = self.resume_target, None
+                self.set_override(target)
             self.save_state()
             await self._sync_control()
         self.notify_listeners()
 
     async def _sync_control(self) -> None:
-        """Take the valve for control, or give it back, to match hvac_on."""
-        want = self.hvac_on and self.control_blocked() is None
+        """Take the valve for control, or give it back, to match what's allowed."""
+        want = self.control_blocked() is None
         if want and self.owner is None:
             await self._take_over("control")
             self._pi = PIController()
@@ -587,30 +605,28 @@ class Room:
         if ISSUE_DRIFT in self.issues:
             ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_DRIFT}_{self.id}")
             self.issues.discard(ISSUE_DRIFT)
-        if self.control_active:
-            await self.async_stop_control("the room's model was reset")
+        # Control keeps going: the PI controller doesn't need the model.
+        self.control_plan = None
         self.save_state()
         self.notify_listeners()
         _LOGGER.info("%s: model reset, learning from %s on", self.name, now.isoformat())
 
     async def async_stop_control(self, reason: str) -> None:
-        """Stop comfort control because something went wrong; the user must switch it on again."""
-        self.hvac_on = False
+        """Stop comfort control because something went wrong; the user must start it again."""
+        self.control_stopped = reason
         await self._sync_control()
         self.save_state()
         self.notify(
-            f"Comfort control switched off: {reason}. The TRV is back to how it was before.",
+            f"Comfort control stopped: {reason}. The TRV is back to how it was before. "
+            "Press Heat or Off on the room's thermostat to start it again.",
             topic="control",
         )
 
     async def async_resume_after_start(self) -> None:
         """At startup, pick comfort control up again if it was on."""
         async with self._busy:
-            if self.hvac_on and self.control_blocked() is None:
+            if self.control_blocked() is None:
                 await self._sync_control()
-            elif self.hvac_on and self.control_blocked() not in (None, "seance_running"):
-                self.hvac_on = False
-                self.save_state()
 
     def _conflict(self, now: datetime, r: Readings) -> str | None:
         trv = self.hass.states.get(self.trv)
@@ -632,7 +648,29 @@ class Room:
     # ------------------------------------------------------------------ actions
 
     async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+        if domain == "climate" and (
+            service == "turn_off" or (service == "set_hvac_mode" and data.get("hvac_mode") == "off")
+        ):
+            # Never switch a TRV off: Sonoff TRVZBs then ignore valve writes and may
+            # start heating by themselves. Turn it down to its lowest setpoint instead.
+            _LOGGER.warning("%s: not switching %s off, turning it down", self.name, self.trv)
+            await self._trv_minimum()
+            return
         await self.hass.services.async_call(domain, service, data, blocking=True)
+
+    async def _trv_minimum(self) -> None:
+        """Heat mode at the TRV's lowest setpoint: closed, but still listening."""
+        trv = self.hass.states.get(self.trv)
+        low = trv.attributes.get("min_temp") if trv is not None else None
+        await self.hass.services.async_call(
+            "climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"}, blocking=True
+        )
+        await self.hass.services.async_call(
+            "climate",
+            "set_temperature",
+            {"entity_id": self.trv, "temperature": float(low) if low is not None else 5.0},
+            blocking=True,
+        )
 
     async def _write_valve(self, value: float, now: datetime) -> None:
         value = float(max(0, min(100, round(value))))
@@ -746,17 +784,14 @@ class Room:
                     "set_value",
                     {"entity_id": self.valve_closing, "value": snap["valve_closing"]},
                 )
-            if snap.get("trv_temperature") is not None:
+            if snap.get("trv_hvac_mode") == "off":
+                # It was off before; turn it down instead of switching it off again.
+                await self._trv_minimum()
+            elif snap.get("trv_temperature") is not None:
                 await self._call(
                     "climate",
                     "set_temperature",
                     {"entity_id": self.trv, "temperature": snap["trv_temperature"]},
-                )
-            if snap.get("trv_hvac_mode") in ("heat", "off"):
-                await self._call(
-                    "climate",
-                    "set_hvac_mode",
-                    {"entity_id": self.trv, "hvac_mode": snap["trv_hvac_mode"]},
                 )
         except Exception:
             _LOGGER.exception("%s: restoring after the séance failed", self.name)

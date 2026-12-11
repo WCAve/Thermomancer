@@ -56,6 +56,7 @@ class FakeHome:
             ("number", "set_value"),
             ("climate", "set_hvac_mode"),
             ("climate", "set_temperature"),
+            ("climate", "turn_off"),
         ):
             existing = hass.services.async_services_for_domain(domain).get(service)
             original = None if existing is None or self._owns(existing) else existing
@@ -75,6 +76,11 @@ class FakeHome:
                 validated = original.schema(data) if original.schema else data
                 real = ServiceCall(self.hass, domain, service, validated, call.context)
                 return await original.job.target(real)
+            if entity_id == "climate.trv" and (
+                service == "turn_off" or data.get("hvac_mode") == "off"
+            ):
+                # Every test checks this: Thermomancer must never switch a TRV off.
+                raise AssertionError(f"Thermomancer switched the TRV off: {service} {data}")
             self.calls.append((domain, service, data))
             state = self.hass.states.get(entity_id)
             attrs = dict(state.attributes) if state else {}

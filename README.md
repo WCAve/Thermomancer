@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > [!WARNING]
-> **Early development.** Thermomancer records your rooms, runs séance experiments when you start one, and learns a model of each room from them. Comfort control exists but unlocks per room only after a week of shadow mode, and only when you switch it on.
+> **Early development.** Thermomancer records your rooms, runs séance experiments when you start one, and learns a model of each room from them. Comfort control runs only in rooms where you switch it on; the predictive planner takes over from a simple PI controller once the room's model has passed a week of shadow mode.
 
 > [!NOTE]
 > **Personal project, 100% vibe-coded.** I build Thermomancer for my own home, and all of its code is written by AI with me steering. You're welcome to use it, but I don't offer support, and issues and feature requests may go unanswered. It comes with **no warranty of any kind** (see the [MIT licence](LICENSE)): you use it at your own risk, including any effect on your heating, comfort or energy bill.
@@ -89,17 +89,13 @@ data:
     - {time: "22:30", preset: eco}
 ```
 
-The thermostat only drives the valve when all three are true:
+The thermostat drives the valve only when *Comfort control* is switched on in the room's settings (off by default). Until then it shows the schedule and why control is blocked (`blocked_reason`), and moves nothing. Once on, it takes a snapshot of the TRV, as a séance does, and controls the valve from your room sensor right away with a PI controller (which eases off when other heat sources are on). Once the room's model has passed a week of shadow mode (see **Shadow error**) and its confidence is at least 60%, the predictive planner takes over: it plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting.
 
-1. *Comfort control* is switched on in the room's settings (off by default);
-2. the room's model has passed a week of shadow mode (see **Shadow error**);
-3. you set the thermostat to **Heat**.
-
-Until then it shows the schedule and why control is blocked (`blocked_reason`), and moves nothing. Once on, it takes a snapshot of the TRV, as a séance does, and plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting. While the model's confidence is below 60%, a PI controller (which eases off when other heat sources are on) is used instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off in the room's settings, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Any outside change to the valve or switching the TRV off turns control off and puts the TRV back. A séance takes precedence; control resumes when it ends.
+**Heat** follows the schedule. **Off** doesn't switch anything off: it holds the room at its *Never colder than* temperature, and Heat brings back the target you had. Thermomancer never sends "off" to a TRV, anywhere: Sonoff TRVZBs ignore valve positions after that and may start heating on their own. Where it would have to (a TRV that was off before a séance), it turns the TRV down to its lowest setpoint instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off in the room's settings, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Any outside change to the valve or switching the TRV off stops control and puts the TRV back; press Heat or Off to start it again. A séance takes precedence; control resumes when it ends.
 
 ### Starting over
 
-If a room changes for good (a new radiator, insulation, a different use), call `thermomancer.reset_model` on its thermostat. It forgets the model and the shadow scores and learns only from data recorded afterwards; the recordings themselves are kept. Comfort control stops until the new model has passed a week of shadow mode again.
+If a room changes for good (a new radiator, insulation, a different use), call `thermomancer.reset_model` on its thermostat. It forgets the model and the shadow scores and learns only from data recorded afterwards; the recordings themselves are kept. Comfort control carries on with the PI controller until the new model has passed a week of shadow mode again.
 
 ## Repairs
 
@@ -119,6 +115,16 @@ Both ship with the integration; there is nothing to add under dashboard resource
 ```yaml
 type: custom:thermomancer-card
 room: <room id>   # optional, the first room otherwise
+```
+
+- **Thermomancer thermostat** is a thermostat card with a thick ring that fills up to the target. Grab the ring anywhere and drag around it: the target moves by how far you drag, from where it was, and a tap changes nothing. During a séance the ring turns bright magenta, shows until when the séance runs, and the controls are locked. Everything can be set in the card editor:
+
+```yaml
+type: custom:thermomancer-thermostat-card
+entity: climate.slaapkamer
+ring_step: 0.5       # °C per step when dragging the ring
+button_step: 0.5     # °C per press of − and +
+show_presets: true   # comfort / eco / away buttons
 ```
 
 ## Installation
@@ -146,13 +152,13 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 | 2 | Rooms, observation store and séance mode | ✅ |
 | 3 | Learning from séances: model, validation, confidence, learned reheat time | ✅ (gate: ±0.3 °C at 3 hours on unseen séances) |
 | 4 | Shadow mode: predict and score every 5 minutes, control nothing | ✅ |
-| 5 | Comfort control: thermostat, schedule, predictive planner with PI fallback | ✅ (unlocks per room after a week of shadow mode) |
+| 5 | Comfort control: thermostat, schedule, predictive planner with PI fallback | ✅ (PI from day one, planner after a week of shadow mode) |
 | 6 | Drift alerts and Repairs issues | ✅ |
 | 7 | Lovelace card, sidebar panel and a "stats for nerds" page | ✅ |
 | 8 | All rooms, room coupling, shared boiler limit | ⏳ |
 | 9 | Hardening, v1.0, retire Versatile Thermostat | ⏳ |
 
-Outside a séance you started, no valve is touched until the model has proven itself in shadow mode.
+Outside a séance you started, no valve is touched unless you switch comfort control on for that room.
 
 ## Requirements
 

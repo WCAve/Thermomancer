@@ -6,6 +6,20 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A **Thermomancer thermostat** card: a thick ring that fills up to the target, which you grab anywhere and drag around to change it (relative to where it was; a tap changes nothing). Configurable ring and −/+ steps (0.5 °C by default) and preset buttons. During a séance the ring turns bright magenta with the end time, and the controls are locked.
+- Thermostat attributes for séances (`seance_active`, `seance_phase`, `seance_until`) and for Off (`resume_target`).
+
+### Changed
+
+- Thermomancer never switches a TRV off. Restoring a TRV that was off turns it down to its lowest setpoint in heat mode instead, because Sonoff TRVZBs ignore valve positions after an off command and may heat by themselves.
+- The thermostat's **Off** now holds the room at its *Never colder than* temperature instead of handing the TRV back, and **Heat** restores the previous target. Setting a temperature or preset while off switches to Heat.
+- Comfort control starts as soon as it's switched on in the room's settings, with the PI controller on the room sensor. The predictive planner takes over once the model has passed a week of shadow mode. Heat is the default.
+- Control that stopped after an outside change stays stopped until you press Heat or Off.
+- Resetting a model keeps comfort control running on the PI controller.
+- Uses the `native_*` climate temperature properties on Home Assistant 2026.12 and newer.
+
 ## [0.3.0]
 
 ### Added
