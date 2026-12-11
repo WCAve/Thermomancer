@@ -6,6 +6,10 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The room card and the panel load the chart code with the same version as themselves, so an update can no longer leave a cached old chart next to a new card.
+
 ## [0.7.4] - 2026-12-11
 
 ### Added

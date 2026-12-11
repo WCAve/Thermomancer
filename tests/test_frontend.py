@@ -18,3 +18,16 @@ def test_ring_drag_in_a_browser() -> None:
     if run.returncode == 77:
         pytest.skip(run.stdout.strip())
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_chart_module_is_loaded_with_the_card_version():
+    """The chart import carries the card's ?v=, so an update can't pair it with a cached chart."""
+    from pathlib import Path
+
+    frontend = Path(__file__).parent.parent / "custom_components" / "thermomancer" / "frontend"
+    for name in ("thermomancer-card.js", "thermomancer-panel.js"):
+        text = (frontend / name).read_text()
+        assert 'from "./thermomancer-chart.js"' not in text, name
+        assert "import(`./thermomancer-chart.js${new URL(import.meta.url).search}`)" in " ".join(
+            text.split()
+        ).replace("( ", "(").replace(" )", ")"), name
