@@ -18,6 +18,9 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   option *Learn only* (`learn_only`) switches it off. It starts with the PI controller; the predictive
   planner is only used once the model has passed a week of shadow mode. The thermostat's
   Off holds `comfort_min`. A séance takes precedence over heating control.
+- While Thermomancer holds a TRV with both degree entities, the TRV's setpoint is 7 °C (the
+  frost backstop) and the opening degree 100%; the valve is steered with the closing degree
+  alone (position = 100 - closing). TRVs with only an opening degree are held at 30 °C.
 - A watchdog on its own timer hands a TRV back when a room's tick hasn't completed for 10
   minutes, without waiting for the room's lock. Don't route it through the tick.
 - Never send `hvac_mode: off` (or `turn_off`) to a TRV, anywhere: Sonoff TRVZBs then

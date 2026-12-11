@@ -6,6 +6,12 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A frost backstop. While Thermomancer holds a Sonoff TRVZB (heating or a séance), it sets the TRV's own setpoint to 7 °C instead of 30 °C and the opening degree to 100%, and steers the valve with the closing degree alone. Day to day nothing changes, but if Home Assistant crashes and the room gets really cold, the TRV opens fully by itself. TRVs without a closing-degree entity are held at 30 °C as before.
+- Changing the TRV's setpoint (turning its knob) or its opening degree while Thermomancer holds it now counts as an outside change: control stops and the TRV is put back.
+- The README no longer claims the model accounts for sun or air conditioning; those are listed under *Later*, with room coupling and database pruning. The shared boiler limit is off the roadmap.
+
 ## [0.4.0] - 2026-12-11
 
 ### Changed

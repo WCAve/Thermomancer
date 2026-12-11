@@ -66,7 +66,8 @@ async def test_modes_without_control_touch_nothing(hass: HomeAssistant) -> None:
 
 async def test_control_starts_before_shadow_mode_passed(hass: HomeAssistant, freezer) -> None:
     _, _, home = await setup(hass, learn_only=False)
-    assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
+    assert hass.states.get("climate.trv").attributes["temperature"] == 7.0  # the frost backstop
+    assert hass.states.get("number.valve_open").state == "100"
     await _set_target(hass, 22.0)
     await tick(hass, freezer)
     state = hass.states.get(CLIMATE)
@@ -366,7 +367,8 @@ async def test_heating_is_on_by_default(hass: HomeAssistant) -> None:
     data = {k: v for k, v in ROOM_DATA.items() if k != "learn_only"}
     with patch("tests.test_room.ROOM_DATA", data):
         await setup(hass)
-    assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
+    assert hass.states.get("climate.trv").attributes["temperature"] == 7.0  # the frost backstop
+    assert hass.states.get("number.valve_open").state == "100"
     state = hass.states.get(CLIMATE)
     assert state.attributes["control_active"] is True
     assert state.attributes["blocked_reason"] is None
@@ -398,3 +400,65 @@ async def test_heating_control_minutes_are_learning_data(hass: HomeAssistant, fr
     assert steps, "shadow scoring should see the valve heating control wrote"
     # A step averages its minutes; the valve opened during this one.
     assert 0 < steps[-1].u <= home.valve() / 100
+
+
+async def _controlling(hass: HomeAssistant, freezer):
+    entry, room_id, home = await setup(hass, learn_only=False)
+    await _set_target(hass, 22.0)
+    await _heat(hass)
+    await tick(hass, freezer)
+    return entry.runtime_data.rooms[room_id], home
+
+
+async def test_the_closing_degree_drives_the_valve(hass: HomeAssistant, freezer) -> None:
+    """TRV at 7 °C, opening at 100: the valve sits at 100 - closing, and that's what's learned."""
+    room, home = await _controlling(hass, freezer)
+    trv = hass.states.get("climate.trv")
+    assert trv.attributes["temperature"] == 7.0
+    assert hass.states.get("number.valve_open").state == "100"
+    closing = float(hass.states.get("number.valve_close").state)
+    assert home.valve() == 100 - closing
+    await tick(hass, freezer)  # readings are taken at the start of a tick
+    assert room.readings.valve == home.valve()
+    assert room.last_written == home.valve()
+
+
+async def test_frost_backstop_respects_the_trvs_minimum(hass: HomeAssistant, freezer) -> None:
+    room, _ = await _controlling(hass, freezer)
+    trv = hass.states.get("climate.trv")
+    hass.states.async_set("climate.trv", "heat", {**trv.attributes, "min_temp": 8})
+    assert room._hold_setpoint() == 8
+    hass.states.async_set("climate.trv", "heat", {**trv.attributes, "min_temp": 5})
+    assert room._hold_setpoint() == 7.0
+
+
+async def test_a_changed_opening_degree_stops_control(hass: HomeAssistant, freezer) -> None:
+    room, home = await _controlling(hass, freezer)
+    hass.states.async_set("number.valve_open", "40")
+    await tick(hass, freezer, 4)
+    assert not room.control_active
+    assert "opening degree" in room.control_stopped
+    assert home.valve() == 25  # handed back as it was
+
+
+async def test_a_changed_trv_setpoint_stops_control(hass: HomeAssistant, freezer) -> None:
+    """Someone turns the TRV's knob: that's an outside change too."""
+    room, _ = await _controlling(hass, freezer)
+    trv = hass.states.get("climate.trv")
+    hass.states.async_set("climate.trv", "heat", {**trv.attributes, "temperature": 21})
+    await tick(hass, freezer, 4)
+    assert not room.control_active
+    assert "setpoint" in room.control_stopped
+    assert hass.states.get("climate.trv").attributes["temperature"] == 22
+
+
+async def test_a_trv_without_closing_degree_is_held_at_30(hass: HomeAssistant, freezer) -> None:
+    """Only an opening degree: the TRV must always want to heat, so 30 °C as before."""
+    entry, room_id, _ = await setup(hass, learn_only=False, valve_closing=None)
+    room = entry.runtime_data.rooms[room_id]
+    assert hass.states.get("climate.trv").attributes["temperature"] == 30.0
+    await _set_target(hass, 24.0)
+    await tick(hass, freezer)
+    assert room.control_active
+    assert float(hass.states.get("number.valve_open").state) == room.last_written
+    assert hass.states.get("number.valve_close").state == "75"  # untouched
