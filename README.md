@@ -74,6 +74,7 @@ The model is then tested on data it hasn't seen: the hours with a known valve ar
 | Entity | What it shows |
 |---|---|
 | **Model confidence** | 0 to 100%: accuracy at 3 hours, how much better than "stays the same" it does, and how much data it has: full marks at 24 séance hours, or 72 hours of everyday heating, or a mix (an hour of heating counts a third of a séance hour, because it varies less). The attributes hold the errors, the fitted coefficients and the learned reheat lead. |
+| **Valve position** | How far the valve is open, in %, while Thermomancer holds the TRV (unknown in a room set to *Learn only*). Use this on dashboards rather than the TRV's opening degree, which Thermomancer keeps at 100% while it steers with the closing degree. |
 | **Warm-up time** | Minutes to reach the return temperature from right now with the valve fully open. |
 | **Heat loss** | Watts lost to the outside per °C of difference. Only known when a heat source with a power sensor (such as a PC plug) varied during the recordings. |
 | **Cooling time constant** | Hours for the room to cover 63% of the gap to the outdoor temperature with the heating off. |

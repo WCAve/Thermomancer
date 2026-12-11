@@ -442,7 +442,7 @@ class Room:
             else (TRV_FROST_BACKSTOP)
         )
 
-    def _valve_position(self) -> float | None:
+    def valve_position(self) -> float | None:
         """Where the valve is, as far as Thermomancer drives it.
 
         Holding a TRV with both degrees, that is 100 - closing degree; otherwise the
@@ -473,7 +473,7 @@ class Room:
             t_room=t_room,
             t_radiator=t_rad,
             t_outdoor=_float(get(self.outdoor_sensor)) if self.outdoor_sensor else None,
-            valve=self._valve_position(),
+            valve=self.valve_position(),
             heat_power=sum(powers) if powers else None,
             window_open=any(
                 (s := get(e)) is not None and s.state == STATE_ON for e in self.window_sensors
