@@ -6,6 +6,17 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-11
+
+### Changed
+
+- Thermostat card: the ring is dragged with a mouse or pen only. On a touch screen a swipe over the ring scrolls the page; − / + and the presets set the temperature.
+
+### Fixed
+
+- Thermostat card: scrolling the dashboard with a finger that started on the ring could change the target by a step. A drag the browser cancels now changes nothing.
+- Thermostat card: dragging with a mouse put the target slightly off from the pointer, most near the ends of the ring.
+
 ## [0.7.2] - 2026-12-11
 
 ### Fixed

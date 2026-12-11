@@ -163,7 +163,7 @@ type: custom:thermomancer-card
 room: <room id>   # optional, the first room otherwise
 ```
 
-- **Thermomancer thermostat** is a thermostat card with a thick ring that fills up to the target. Grab the ring anywhere and drag around it: the target moves by how far you drag, from where it was, and a tap changes nothing. During a séance the ring turns bright magenta, shows until when the séance runs, and the controls are locked. Everything can be set in the card editor:
+- **Thermomancer thermostat** is a thermostat card with a thick ring that fills up to the target. With a mouse or pen, grab the ring anywhere and drag around it: the target moves by how far you drag, from where it was, and a click changes nothing. On a touch screen the ring is left to scrolling the page; use − and + or the presets. During a séance the ring turns bright magenta, shows until when the séance runs, and the controls are locked. Everything can be set in the card editor:
 
 ```yaml
 type: custom:thermomancer-thermostat-card

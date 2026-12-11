@@ -12,7 +12,9 @@
 
 const SWEEP = 270; // degrees of the ring
 const START = 135; // where the ring starts, clockwise from 3 o'clock
-const R = 80; // ring radius in the 200 × 200 view
+const R = 80; // ring radius; the view is 200 × 180 with the ring centred on (100, 100)
+const VIEW_W = 200;
+const VIEW_H = 180;
 const DEFAULTS = { ring_step: 0.5, button_step: 0.5, show_presets: true, ring_width: 22 };
 const SEANCE_COLOR = "#e600ff";
 const PRESET_NAMES = { comfort: "Comfort", eco: "Eco", away: "Away" };
@@ -169,12 +171,17 @@ class ThermomancerThermostatCard extends HTMLElement {
 
   _angleAt(ev) {
     const box = this._svg.getBoundingClientRect();
-    const x = ((ev.clientX - box.left) / box.width) * 200 - 100;
-    const y = ((ev.clientY - box.top) / box.height) * 200 - 100;
+    // The view is 200 wide and 180 high (viewBox "0 0 200 180"), centred on (100, 100).
+    const x = ((ev.clientX - box.left) / box.width) * VIEW_W - 100;
+    const y = ((ev.clientY - box.top) / box.height) * VIEW_H - 100;
     return (Math.atan2(y, x) * 180) / Math.PI;
   }
 
   _onDown(ev) {
+    // Mouse and pen only. Browsers ignore touch-action on SVG shapes, so a finger on the
+    // ring would start a page scroll that cancels the drag; on touch screens the ring is
+    // left to scrolling, and − / + and the presets set the temperature.
+    if (ev.pointerType === "touch" || ev.button > 0) return;
     if (this._locked() || !this._state) return;
     ev.preventDefault();
     this._hit.setPointerCapture(ev.pointerId);
@@ -206,7 +213,8 @@ class ThermomancerThermostatCard extends HTMLElement {
     if (!d || ev.pointerId !== d.id) return;
     this._drag = null;
     this._root.classList.remove("dragging");
-    if (Math.abs(d.value - d.start) >= 0.01) {
+    // A cancelled drag (the browser took the pointer over) changes nothing.
+    if (ev.type !== "pointercancel" && Math.abs(d.value - d.start) >= 0.01) {
       this._pending = d.value;
       this._pendingAt = Date.now();
       clearTimeout(this._debounce);
@@ -237,9 +245,12 @@ class ThermomancerThermostatCard extends HTMLElement {
         .track { fill: none; stroke: var(--secondary-background-color, #e5e5e5); stroke-linecap: round; }
         .fill { fill: none; stroke: var(--ring); stroke-linecap: round; transition: stroke 0.3s; }
         .dragging .fill { transition: none; }
-        .hit { fill: none; stroke: transparent; stroke-linecap: round; pointer-events: stroke; touch-action: none; cursor: grab; }
-        .dragging .hit { cursor: grabbing; }
-        .locked .hit { cursor: not-allowed; }
+        .hit { fill: none; stroke: transparent; stroke-linecap: round; pointer-events: stroke; }
+        @media (any-pointer: fine) {
+          .hit { cursor: grab; }
+          .dragging .hit { cursor: grabbing; }
+          .locked .hit { cursor: not-allowed; }
+        }
         .now { fill: var(--card-background-color, #fff); stroke: var(--primary-text-color); stroke-width: 2.5; }
         .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; padding-bottom: 6%; }
         .action { font-size: 14px; color: var(--secondary-text-color); min-height: 18px; }

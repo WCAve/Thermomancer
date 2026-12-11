@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Test page for thermomancer-thermostat-card.js; tests/test_frontend.py serves it. -->
+<html><body style="margin:0;padding:16px;background:#111;color:#eee;font-family:sans-serif">
+<script>
+  customElements.define("ha-card", class extends HTMLElement {
+    connectedCallback() { this.style.display = "flex"; }
+  });
+</script>
+<div style="width:360px"><thermomancer-thermostat-card id="card"></thermomancer-thermostat-card></div>
+<script type="module">
+  import "/card.js";
+  window.calls = [];
+  const card = document.getElementById("card");
+  card.setConfig({ entity: "climate.room" });
+  card.hass = {
+    states: { "climate.room": { state: "heat", attributes: {
+      friendly_name: "Room", temperature: 20, current_temperature: 19.5, min_temp: 10, max_temp: 30,
+      hvac_action: "idle", preset_mode: "comfort", preset_modes: ["comfort", "eco", "away"],
+      controller: "pi", seance_active: false } } },
+    callService: (domain, service, data) => { window.calls.push({ domain, service, data }); return Promise.resolve(); },
+    locale: { language: "en" },
+    language: "en",
+  };
+  window.ready = true;
+</script>
+</body></html>
