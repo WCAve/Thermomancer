@@ -97,6 +97,14 @@ The thermostat only drives the valve when all three are true:
 
 Until then it shows the schedule and why control is blocked (`blocked_reason`), and moves nothing. Once on, it takes a snapshot of the TRV, as a séance does, and plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting. While the model's confidence is below 60%, a PI controller (which eases off when other heat sources are on) is used instead. Safety rules always win: frost protection, a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. Any outside change to the valve or switching the TRV off turns control off and puts the TRV back. A séance takes precedence; control resumes when it ends.
 
+## Repairs
+
+Thermomancer raises an issue under **Settings → System → Repairs**, which clears by itself once the problem is gone, when:
+
+- a room's model has drifted: the last day's 3-hour predictions are off by more than twice what the model managed when it was validated (at least 0.4 °C). You also get a notification suggesting a séance;
+- a room temperature sensor hasn't reported for an hour;
+- a TRV or its valve entity has been unavailable for 30 minutes.
+
 ## Installation
 
 > Not useful yet. These steps are here for testing during development.
@@ -123,7 +131,7 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 | 3 | Learning from séances: model, validation, confidence, learned reheat time | ✅ (gate: ±0.3 °C at 3 hours on unseen séances) |
 | 4 | Shadow mode: predict and score every 5 minutes, control nothing | ✅ |
 | 5 | Comfort control: thermostat, schedule, predictive planner with PI fallback | ✅ (unlocks per room after a week of shadow mode) |
-| 6 | Drift alerts and Repairs issues | ⏳ |
+| 6 | Drift alerts and Repairs issues | ✅ |
 | 7 | Lovelace card, sidebar panel and a "stats for nerds" page | ⏳ |
 | 8 | All rooms, room coupling, shared boiler limit | ⏳ |
 | 9 | Hardening, v1.0, retire Versatile Thermostat | ⏳ |

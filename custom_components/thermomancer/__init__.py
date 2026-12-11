@@ -246,6 +246,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
         elif room.control_active:
             # Give the valve back but remember hvac_on, so control resumes after a reload.
             await room.async_restore()
+    for room in data.rooms.values():
+        room.clear_issues()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if data.state_store is not None:
         await data.state_store.async_save(_state(data))

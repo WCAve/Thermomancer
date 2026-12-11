@@ -173,5 +173,19 @@
     "invalid_schedule": {
       "message": "Dit schema kan niet gebruikt worden: {error}."
     }
+  },
+  "issues": {
+    "model_drift": {
+      "title": "{room}: het kamermodel klopt niet meer",
+      "description": "De afgelopen dag zaten de voorspellingen van Thermomancer voor {room} op 3 uur gemiddeld {error} °C naast, meer dan de toegestane {threshold} °C. Er is iets veranderd: meubels, een raam op een kier, het seizoen. Start een seance in {room} zodat het model opnieuw leert. Deze melding verdwijnt vanzelf zodra de voorspellingen weer goed zijn."
+    },
+    "sensor_stale": {
+      "title": "{room}: kamertemperatuursensor meldt zich niet",
+      "description": "De temperatuursensor van {room} heeft al een uur niets gemeld. Seances stoppen en de comfortregeling houdt de klep op 30% tot hij terug is. Controleer de batterij en verbinding van de sensor. Deze melding verdwijnt vanzelf."
+    },
+    "trv_unavailable": {
+      "title": "{room}: radiatorthermostaat niet beschikbaar",
+      "description": "De TRV of zijn klepentiteit voor {room} is al {minutes} minuten niet beschikbaar, dus Thermomancer kan de klep niet lezen of verzetten. Controleer de batterij en Zigbee-verbinding van de TRV. Deze melding verdwijnt vanzelf."
+    }
   }
 }
