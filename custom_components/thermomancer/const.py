@@ -43,5 +43,15 @@ STALE_AFTER: Final = timedelta(minutes=60)
 # regulation never closes the valve on its own.
 TRV_SEANCE_SETPOINT: Final = 30.0
 
+# Learning: fit on this much history, and refit daily at this time.
+LEARN_WINDOW: Final = timedelta(days=60)
+LEARN_HOUR: Final = 3
+LEARN_MINUTE: Final = 17
+# A learned reheat lead is padded and kept within these bounds (minutes).
+LEARNED_LEAD_FACTOR: Final = 1.2
+LEARNED_LEAD_MARGIN: Final = 15
+LEARNED_LEAD_MIN: Final = 60
+LEARNED_LEAD_MAX: Final = 360
+
 STORAGE_DIR: Final = "thermomancer"
 DB_FILENAME: Final = "observations.db"

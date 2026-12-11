@@ -47,7 +47,7 @@
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
-            "recovery_lead_minutes": "Until Thermomancer has learned how fast the room warms up."
+            "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself."
           }
         },
         "reconfigure": {
@@ -70,7 +70,7 @@
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional. Thermomancer keeps it at 100 minus the opening so the valve stays where it is put.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
-            "recovery_lead_minutes": "Until Thermomancer has learned how fast the room warms up."
+            "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself."
           }
         }
       },
@@ -106,6 +106,23 @@
       },
       "seance_minutes": {
         "name": "Séance data"
+      },
+      "model_confidence": {
+        "name": "Model confidence"
+      },
+      "heat_loss": {
+        "name": "Heat loss"
+      },
+      "cooling_time_constant": {
+        "name": "Cooling time constant"
+      },
+      "warmup_time": {
+        "name": "Warm-up time"
+      }
+    },
+    "button": {
+      "learn": {
+        "name": "Learn now"
       }
     }
   }

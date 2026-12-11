@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -33,9 +34,14 @@ from .const import (
     DOMAIN,
     FROST_PROTECTION,
     HARD_MAX_TEMPERATURE,
+    LEARNED_LEAD_FACTOR,
+    LEARNED_LEAD_MARGIN,
+    LEARNED_LEAD_MAX,
+    LEARNED_LEAD_MIN,
     STALE_AFTER,
     TRV_SEANCE_SETPOINT,
 )
+from .model import ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
 from .store import Sample
 
@@ -114,6 +120,9 @@ class Room:
         self.snapshot: dict[str, Any] | None = None
         self.readings: Readings | None = None
         self.seance_minutes = 0
+        self.model: ModelFit | None = None
+        # Called after a séance ends, so the integration can learn from it.
+        self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
         self._last_write_at: datetime | None = None
         self._listeners: list[Callable[[], None]] = []
@@ -128,7 +137,7 @@ class Room:
         return lambda: self._listeners.remove(update)
 
     @callback
-    def _notify_listeners(self) -> None:
+    def notify_listeners(self) -> None:
         for update in list(self._listeners):
             update()
 
@@ -145,6 +154,44 @@ class Room:
         if self.planner is None:
             return "off"
         return str(self.planner.phase)
+
+    # ----------------------------------------------------------------- learning
+
+    @property
+    def warmup_minutes(self) -> int | None:
+        """Minutes to reach the return temperature from now with the valve fully open."""
+        r = self.readings
+        if self.model is None or r is None or r.t_room is None or r.t_radiator is None:
+            return None
+        return self.model.warmup_minutes(
+            r.t_room,
+            r.t_radiator,
+            self.return_temperature,
+            r.t_outdoor,
+            (r.heat_power or 0.0) / 1000,
+        )
+
+    @property
+    def learned_recovery_lead(self) -> timedelta | None:
+        """Reheat lead from the model, once it has passed its accuracy gate.
+
+        Worst case: the room and radiator have cooled to the bottom of the comfort band.
+        """
+        if self.model is None or not self.model.gate_passed:
+            return None
+        t_out = self.readings.t_outdoor if self.readings is not None else None
+        minutes = self.model.warmup_minutes(
+            self.comfort_min, self.comfort_min, self.return_temperature, t_out
+        )
+        if minutes is None:
+            return None
+        padded = math.ceil(minutes * LEARNED_LEAD_FACTOR) + LEARNED_LEAD_MARGIN
+        return timedelta(minutes=min(LEARNED_LEAD_MAX, max(LEARNED_LEAD_MIN, padded)))
+
+    @property
+    def effective_recovery_lead(self) -> timedelta:
+        """The learned lead when there is one, else the configured one."""
+        return self.learned_recovery_lead or self.recovery_lead
 
     # ----------------------------------------------------------------- readings
 
@@ -201,7 +248,7 @@ class Room:
                     mode=mode,
                 )
             )
-            self._notify_listeners()
+            self.notify_listeners()
 
     async def _run_seance(self, now: datetime, r: Readings) -> None:
         assert self.planner is not None
@@ -255,8 +302,9 @@ class Room:
         """Return why a séance can't start, or None if it can."""
         if self.back_by is None:
             return "set 'Séance back by' first"
-        if self.back_by - self.recovery_lead < now + timedelta(minutes=30):
-            hours = self.recovery_lead.total_seconds() / 3600
+        lead = self.effective_recovery_lead
+        if self.back_by - lead < now + timedelta(minutes=30):
+            hours = lead.total_seconds() / 3600
             return (
                 f"'back by' is too soon: it must leave at least 30 minutes of experiments "
                 f"plus {hours:g} hours to reheat"
@@ -270,7 +318,7 @@ class Room:
             return
         if (problem := self.can_start(now)) is not None:
             self.notify(f"Séance not started: {problem}.")
-            self._notify_listeners()
+            self.notify_listeners()
             return
         assert self.back_by is not None
         get = self.hass.states.get
@@ -294,21 +342,21 @@ class Room:
                 return_temperature=self.return_temperature,
                 comfort_min=self.comfort_min,
                 comfort_max=self.comfort_max,
-                recovery_lead=self.recovery_lead,
+                recovery_lead=self.effective_recovery_lead,
             ),
             started=now,
         )
         self._last_written = None
         self.save_state()
         _LOGGER.info("%s: séance started, back by %s", self.name, self.back_by)
-        self._notify_listeners()
+        self.notify_listeners()
         await self.async_tick(now)
 
     async def async_stop_seance(self, reason: str = "you stopped it") -> None:
         """Stop on request."""
         async with self._busy:
             await self._end_seance(reason)
-        self._notify_listeners()
+        self.notify_listeners()
 
     async def _end_seance(self, reason: str, failed: bool = False) -> None:
         self.planner = None
@@ -316,6 +364,8 @@ class Room:
         await self.async_restore()
         verb = "stopped" if failed else "ended"
         self.notify(f"Séance {verb}: {reason}. The TRV is back to how it was before the séance.")
+        if self.on_seance_end is not None:
+            self.on_seance_end()
 
     async def async_restore(self) -> None:
         """Put the TRV back as it was."""
@@ -358,10 +408,12 @@ class Room:
         self.snapshot = None
         self.save_state()
 
-    def notify(self, message: str) -> None:
+    def notify(self, message: str, topic: str = "seance") -> None:
+        """Show a persistent notification; one per room and topic."""
+        suffix = "" if topic == "seance" else f"_{topic}"
         persistent_notification.async_create(
             self.hass,
             message,
             title=f"Thermomancer: {self.name}",
-            notification_id=f"{DOMAIN}_{self.id}",
+            notification_id=f"{DOMAIN}_{self.id}{suffix}",
         )

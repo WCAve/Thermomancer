@@ -1,14 +1,18 @@
 {
   "domain": "thermomancer",
   "name": "Thermomancer",
-  "codeowners": ["@WCAve"],
+  "codeowners": [
+    "@WCAve"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/WCAve/Thermomancer",
   "integration_type": "hub",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/WCAve/Thermomancer/issues",
-  "requirements": [],
+  "requirements": [
+    "numpy>=1.26.0"
+  ],
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

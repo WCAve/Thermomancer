@@ -23,6 +23,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `seance.py`: experiment planner, pure Python (no HA imports), unit-tested
   - `room.py`: per-room runtime: readings, recording, séance takeover and restore
   - `store.py`: SQLite observation store (`/config/thermomancer/observations.db`)
+  - `model.py`: room model fit, validation and prediction, numpy only (no HA imports), unit-tested
 - `tests/`: pytest with `pytest-homeassistant-custom-component`
 - `.github/workflows/`: Hassfest, HACS validation, Ruff, pytest
 

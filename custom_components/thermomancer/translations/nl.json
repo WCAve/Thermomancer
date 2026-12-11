@@ -47,7 +47,7 @@
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
-            "recovery_lead_minutes": "Totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt."
+            "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint."
           }
         },
         "reconfigure": {
@@ -70,7 +70,7 @@
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel. Thermomancer houdt deze op 100 min de opening, zodat de klep blijft staan waar hij gezet is.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
-            "recovery_lead_minutes": "Totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt."
+            "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint."
           }
         }
       },
@@ -106,6 +106,23 @@
       },
       "seance_minutes": {
         "name": "Seancegegevens"
+      },
+      "model_confidence": {
+        "name": "Modelbetrouwbaarheid"
+      },
+      "heat_loss": {
+        "name": "Warmteverlies"
+      },
+      "cooling_time_constant": {
+        "name": "Afkoeltijdconstante"
+      },
+      "warmup_time": {
+        "name": "Opwarmtijd"
+      }
+    },
+    "button": {
+      "learn": {
+        "name": "Nu leren"
       }
     }
   }
