@@ -38,6 +38,7 @@
             "valve_closing": "Valve closing degree",
             "heat_sources": "Other heat sources (power sensors)",
             "window_sensors": "Window and door sensors",
+            "window_detection": "Detect open windows from a temperature drop",
             "comfort_min": "Never colder than",
             "comfort_max": "Never warmer than",
             "return_temperature": "Temperature when you're back",
@@ -52,7 +53,8 @@
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
             "control_enabled": "Let Thermomancer heat this room by itself. Only takes effect once the room's model has passed a week of shadow mode; then switch the room's thermostat to Heat.",
-            "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'."
+            "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
+            "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors."
           }
         },
         "reconfigure": {
@@ -66,6 +68,7 @@
             "valve_closing": "Valve closing degree",
             "heat_sources": "Other heat sources (power sensors)",
             "window_sensors": "Window and door sensors",
+            "window_detection": "Detect open windows from a temperature drop",
             "comfort_min": "Never colder than",
             "comfort_max": "Never warmer than",
             "return_temperature": "Temperature when you're back",
@@ -80,7 +83,8 @@
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
             "control_enabled": "Let Thermomancer heat this room by itself. Only takes effect once the room's model has passed a week of shadow mode; then switch the room's thermostat to Heat.",
-            "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'."
+            "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
+            "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors."
           }
         }
       },
@@ -161,6 +165,10 @@
           "description": "A list of entries, each with a time (HH:MM), a preset and optionally the days it applies to (mon to sun)."
         }
       }
+    },
+    "reset_model": {
+      "name": "Reset model",
+      "description": "Forget a room's learned model and shadow scores, and learn only from data recorded from now on. For when the room changed for good, such as a new radiator or insulation. The recordings are kept. Comfort control stops until the new model has passed a week of shadow mode."
     }
   },
   "exceptions": {

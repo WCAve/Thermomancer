@@ -30,6 +30,7 @@ from .const import (
     CONF_TRV,
     CONF_VALVE_CLOSING,
     CONF_VALVE_OPENING,
+    CONF_WINDOW_DETECTION,
     CONF_WINDOW_SENSORS,
     DEFAULT_COMFORT_MAX,
     DEFAULT_COMFORT_MIN,
@@ -103,6 +104,9 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
             _opt(CONF_WINDOW_SENSORS, d): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
             ),
+            vol.Required(
+                CONF_WINDOW_DETECTION, default=d.get(CONF_WINDOW_DETECTION, True)
+            ): selector.BooleanSelector(),
             vol.Required(
                 CONF_COMFORT_MIN, default=d.get(CONF_COMFORT_MIN, DEFAULT_COMFORT_MIN)
             ): _temp(FROST_PROTECTION, 22),

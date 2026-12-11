@@ -6,6 +6,8 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0]
+
 ### Added
 
 - Shadow mode: every 5 minutes, each room's model replays the last 1 and 3 hours over the inputs that really occurred and is scored against what happened and against "the temperature stays the same". Scores are kept for 7 days and survive restarts. The shadow check passes after a week within ±0.3 °C at 3 hours.
@@ -16,6 +18,12 @@ All notable changes to Thermomancer are documented here. The format follows
 - Repairs issues per room, which clear themselves: the model has drifted (the last day's 3-hour error is above twice its validated error, at least 0.4 °C; also sends a notification suggesting a séance), the room temperature sensor hasn't reported for an hour, and the TRV or its valve entity has been unavailable for 30 minutes.
 - A **Thermomancer** sidebar panel with "stats for nerds" per room: live telemetry with séance and control periods, the séance timeline, the model sheet, prediction vs reality, the confidence breakdown, the controller's plan and schedule, data health, and CSV/JSON export.
 - A **Thermomancer card** for dashboards, bundled with the integration (no resource to add).
+- Open-window detection from the room temperature: a drop of 0.5 °C within 6 minutes closes the valve until the temperature rises again, at most 45 minutes. On by default, alongside window sensors; switch it off per room with *Detect open windows*.
+- A `thermomancer.reset_model` service that forgets a room's model and shadow scores and learns only from new data, for rooms that changed for good.
+
+### Changed
+
+- Frost protection now wins over an open window.
 
 ## [0.2.0]
 

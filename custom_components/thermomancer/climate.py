@@ -25,6 +25,7 @@ from .controller import PRESETS, Schedule, ScheduleEntry
 from .entity import RoomEntity
 
 SERVICE_SET_SCHEDULE = "set_schedule"
+SERVICE_RESET_MODEL = "reset_model"
 ATTR_SCHEDULE = "schedule"
 
 
@@ -43,6 +44,7 @@ async def async_setup_entry(
         {vol.Required(ATTR_SCHEDULE): vol.All(cv.ensure_list, [dict])},
         "async_set_schedule",
     )
+    platform.async_register_entity_service(SERVICE_RESET_MODEL, None, "async_reset_model")
 
 
 class RoomThermostat(RoomEntity, ClimateEntity):
@@ -157,3 +159,7 @@ class RoomThermostat(RoomEntity, ClimateEntity):
                 translation_placeholders={"error": "the schedule is empty"},
             )
         self.room.set_schedule(Schedule(entries))
+
+    async def async_reset_model(self) -> None:
+        """Forget the learned model; learn again from new data only."""
+        await self.room.async_reset_model(dt_util.now())

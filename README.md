@@ -95,7 +95,11 @@ The thermostat only drives the valve when all three are true:
 2. the room's model has passed a week of shadow mode (see **Shadow error**);
 3. you set the thermostat to **Heat**.
 
-Until then it shows the schedule and why control is blocked (`blocked_reason`), and moves nothing. Once on, it takes a snapshot of the TRV, as a séance does, and plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting. While the model's confidence is below 60%, a PI controller (which eases off when other heat sources are on) is used instead. Safety rules always win: frost protection, a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. Any outside change to the valve or switching the TRV off turns control off and puts the TRV back. A séance takes precedence; control resumes when it ends.
+Until then it shows the schedule and why control is blocked (`blocked_reason`), and moves nothing. Once on, it takes a snapshot of the TRV, as a séance does, and plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting. While the model's confidence is below 60%, a PI controller (which eases off when other heat sources are on) is used instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off in the room's settings, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Any outside change to the valve or switching the TRV off turns control off and puts the TRV back. A séance takes precedence; control resumes when it ends.
+
+### Starting over
+
+If a room changes for good (a new radiator, insulation, a different use), call `thermomancer.reset_model` on its thermostat. It forgets the model and the shadow scores and learns only from data recorded afterwards; the recordings themselves are kept. Comfort control stops until the new model has passed a week of shadow mode again.
 
 ## Repairs
 

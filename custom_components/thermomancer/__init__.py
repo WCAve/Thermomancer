@@ -99,6 +99,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             room.back_by = dt_util.parse_datetime(back_by)
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
         room.hvac_on = bool(room_saved.get("hvac_on", False))
+        room.learn_since = float(room_saved.get("learn_since", 0.0))
         if (entries := room_saved.get("schedule")) is not None:
             try:
                 room.schedule = Schedule([ScheduleEntry.from_dict(e) for e in entries])
@@ -147,7 +148,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         async with data.learn_lock:
             await _flush()
             now = time.time()
-            since = now - LEARN_WINDOW.total_seconds()
+            since = max(now - LEARN_WINDOW.total_seconds(), room.learn_since)
 
             def work() -> ModelFit:
                 return fit_room(db.fetch(room.id, since), now=now)
@@ -210,6 +211,7 @@ def _state(data: ThermomancerData) -> dict:
             "back_by": room.back_by.isoformat() if room.back_by else None,
             "shadow": room.shadow.as_dict(),
             "hvac_on": room.hvac_on,
+            "learn_since": room.learn_since,
             "schedule": [e.as_dict() for e in room.schedule.entries],
             "override_target": room.override_target,
             "override_until": room.override_until.isoformat() if room.override_until else None,
