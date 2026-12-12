@@ -45,6 +45,8 @@ async def test_rooms_and_history(
     assert len(hist["series"]["t"]) > 100
     assert hist["segments"][0]["mode"] == "seance_experimenting"
     assert hist["shadow"], "shadow replays from the last ticks"
+    assert hist["airco"] == []
+    assert room["readings"]["airco"] is None
 
     await client.send_json_auto_id({"type": "thermomancer/history", "room_id": "nope"})
     msg = await client.receive_json()

@@ -45,6 +45,10 @@
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
+            "airco": "Airco",
+            "airco_frequency": "Compressorfrequentie van de airco",
+            "airco_power": "Vermogen van de airco",
+            "airco_defrost": "Ontdooisensor van de airco",
             "window_sensors": "Raam- en deursensoren",
             "window_detection": "Open raam herkennen aan temperatuurdaling",
             "comfort_min": "Nooit kouder dan",
@@ -59,6 +63,10 @@
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
+            "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. Thermomancer neemt hem alleen op en leert zijn effect; hij schakelt hem nooit.",
+            "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
+            "airco_power": "Elektrisch vermogen van de airco. Het model leert het effect per kilowatt.",
+            "airco_defrost": "Aan zolang het toestel ontdooit. Die minuten tellen niet mee bij het leren.",
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
             "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
@@ -75,6 +83,10 @@
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
+            "airco": "Airco",
+            "airco_frequency": "Compressorfrequentie van de airco",
+            "airco_power": "Vermogen van de airco",
+            "airco_defrost": "Ontdooisensor van de airco",
             "window_sensors": "Raam- en deursensoren",
             "window_detection": "Open raam herkennen aan temperatuurdaling",
             "comfort_min": "Nooit kouder dan",
@@ -89,6 +101,10 @@
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
+            "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. Thermomancer neemt hem alleen op en leert zijn effect; hij schakelt hem nooit.",
+            "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
+            "airco_power": "Elektrisch vermogen van de airco. Het model leert het effect per kilowatt.",
+            "airco_defrost": "Aan zolang het toestel ontdooit. Die minuten tellen niet mee bij het leren.",
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
             "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
@@ -278,6 +294,18 @@
     "trv_reads_low": {
       "title": "{room}: de TRV kan de klep zelf openzetten",
       "description": "De TRV van {room} meet {reading} °C, dicht bij de {setpoint} °C waarop Thermomancer hem houdt. Daaronder zet de TRV de klep zelf helemaal open en verliest Thermomancer de controle. Als het echt zo koud is in de kamer, is dat de vorstbeveiliging die werkt; anders controleer de temperatuurcorrectie en de externe sensor van de TRV. Deze melding verdwijnt vanzelf."
+    },
+    "airco_unavailable": {
+      "title": "{room}: airco niet beschikbaar",
+      "description": "De airco van {room} is al {minutes} minuten niet beschikbaar, dus zijn verwarming en koeling worden niet opgenomen. Korte wifi-haperingen worden genegeerd. Controleer de verbinding. Deze melding verdwijnt vanzelf."
+    },
+    "airco_signals": {
+      "title": "{room}: signalen van de airco kloppen niet",
+      "description": "Al {minutes} minuten vertellen de compressor, de modus en het vermogen van de airco van {room} een ander verhaal (bijvoorbeeld de compressor draait terwijl de modus uit of alleen ventileren is). Zijn verwarming en koeling zijn niet te vertrouwen, controleer dus welke sensoren je hebt gekozen. Deze melding verdwijnt vanzelf."
+    },
+    "airco_defrost_stuck": {
+      "title": "{room}: ontdooisensor van de airco blijft aan",
+      "description": "De ontdooisensor van de airco van {room} staat al {minutes} minuten aan. Ontdooistappen tellen niet mee bij het leren, dus een vastzittende sensor gooit de gegevens van de airco weg. Controleer de sensor. Deze melding verdwijnt vanzelf."
     }
   },
   "selector": {

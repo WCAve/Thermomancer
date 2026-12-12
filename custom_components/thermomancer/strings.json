@@ -45,6 +45,10 @@
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
             "heat_sources": "Other heat sources (power sensors)",
+            "airco": "Air conditioner",
+            "airco_frequency": "Air conditioner compressor frequency",
+            "airco_power": "Air conditioner power",
+            "airco_defrost": "Air conditioner defrost sensor",
             "window_sensors": "Window and door sensors",
             "window_detection": "Detect open windows from a temperature drop",
             "comfort_min": "Never colder than",
@@ -59,6 +63,10 @@
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
+            "airco": "Optional. An air conditioner that heats or cools this room. Thermomancer only records it and learns its effect; it never switches it.",
+            "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
+            "airco_power": "Electrical power of the air conditioner. The model learns its effect per kilowatt.",
+            "airco_defrost": "On while the unit defrosts. Those minutes are left out of learning.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
             "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
@@ -75,6 +83,10 @@
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
             "heat_sources": "Other heat sources (power sensors)",
+            "airco": "Air conditioner",
+            "airco_frequency": "Air conditioner compressor frequency",
+            "airco_power": "Air conditioner power",
+            "airco_defrost": "Air conditioner defrost sensor",
             "window_sensors": "Window and door sensors",
             "window_detection": "Detect open windows from a temperature drop",
             "comfort_min": "Never colder than",
@@ -89,6 +101,10 @@
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
+            "airco": "Optional. An air conditioner that heats or cools this room. Thermomancer only records it and learns its effect; it never switches it.",
+            "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
+            "airco_power": "Electrical power of the air conditioner. The model learns its effect per kilowatt.",
+            "airco_defrost": "On while the unit defrosts. Those minutes are left out of learning.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
             "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
@@ -278,6 +294,18 @@
     "trv_reads_low": {
       "title": "{room}: the TRV may open the valve by itself",
       "description": "The TRV of {room} reads {reading} °C, close to the {setpoint} °C Thermomancer holds it at. Below that, the TRV opens the valve fully by itself and Thermomancer loses control. If the room really is this cold that's the frost backstop working; otherwise check the TRV's temperature offset and external sensor settings. This issue clears by itself."
+    },
+    "airco_unavailable": {
+      "title": "{room}: air conditioner unavailable",
+      "description": "The air conditioner for {room} has been unavailable for {minutes} minutes, so its heating and cooling aren't being recorded. Short Wi-Fi drops are ignored. Check its connection. This issue clears by itself."
+    },
+    "airco_signals": {
+      "title": "{room}: air conditioner signals disagree",
+      "description": "For {minutes} minutes the compressor, the mode and the power of the air conditioner for {room} told different stories (for example the compressor running while the mode is off or fan only). Its heating and cooling can't be trusted, so check which sensors you picked. This issue clears by itself."
+    },
+    "airco_defrost_stuck": {
+      "title": "{room}: air conditioner defrost sensor stuck",
+      "description": "The defrost sensor of the air conditioner for {room} has been on for {minutes} minutes. Defrost steps are left out of learning, so a stuck sensor throws away the air conditioner's data. Check the sensor. This issue clears by itself."
     }
   },
   "selector": {

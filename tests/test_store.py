@@ -120,3 +120,52 @@ def test_a_damaged_database_is_moved_aside(tmp_path: Path) -> None:
         assert len(db.fetch("a", 0)) == 3
     finally:
         db.close()
+
+
+def test_airco_columns_roundtrip_and_survive_merging(store: ObservationStore) -> None:
+    start = NOW - 200 * DAY
+    store.add(
+        [
+            Sample(
+                "r", start + 60 * i, 20, 30, 5, 50, None, False, "observe", 1.0, 700.0, 30.0, i == 3
+            )
+            for i in range(5)
+        ]
+    )
+    row = store.fetch("r", 0)[0]
+    assert (row.airco_dir, row.airco_power, row.airco_hz, row.airco_defrost) == (
+        1.0,
+        700.0,
+        30.0,
+        False,
+    )
+    store.prune(NOW, minute_days=90, seance_days=365, keep_days=None)
+    (merged,) = store.fetch("r", 0)
+    assert merged.airco_dir == 1.0 and merged.airco_power == 700.0 and merged.airco_defrost
+
+
+def test_rooms_without_an_airco_store_unknowns(store: ObservationStore) -> None:
+    store.add(_minutes("r", NOW - 3600, 2))
+    row = store.fetch("r", 0)[0]
+    assert row.airco_dir is None and row.airco_power is None and not row.airco_defrost
+
+
+def test_a_database_from_before_the_airco_columns_is_upgraded(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE samples (room_id TEXT NOT NULL, ts REAL NOT NULL, t_room REAL, "
+        "t_radiator REAL, t_outdoor REAL, valve REAL, heat_power REAL, window_open INTEGER, "
+        "mode TEXT, PRIMARY KEY (room_id, ts)); "
+        "INSERT INTO samples VALUES ('r', 1000, 20, 30, 5, 50, NULL, 0, 'observe');"
+    )
+    conn.commit()
+    conn.close()
+    db = ObservationStore(path)
+    assert db.open() is None
+    assert db.fetch("r", 0)[0].airco_dir is None
+    db.add([Sample("r", 2000, 20, 30, 5, 50, None, False, "observe", -1.0, 400.0, 20.0, False)])
+    assert db.fetch("r", 1500)[0].airco_dir == -1.0
+    db.close()

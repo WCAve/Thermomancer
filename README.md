@@ -25,6 +25,7 @@ Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. Th
 
 - **Learned thermal model per room.** A small grey-box model with two nodes, room air and radiator. It is updated continuously with a Kalman filter and refitted nightly.
 - **Predictive control.** It plans valve openings for the next few hours, so it stops heating before the room reaches its setpoint instead of after. A simple PI controller takes over whenever the model isn't trusted.
+- **An air conditioner.** Pick it per room, with its compressor frequency, power and defrost sensor if it has them. Thermomancer records when it heats or cools (fan only doesn't count), leaves defrosts out of learning, and adds heating and cooling terms to the model once they have proven themselves on held-out data. It never switches the unit.
 - **Other heat sources.** Power plugs (PCs, heaters) and the outdoor temperature go into the model.
 - **Window detection.** From contact sensors, or from a sudden temperature drop.
 - **Direct valve control.** For TRVs that expose a valve position (for example Sonoff TRVZB `valve_opening_degree`), with a fallback to setpoint control for other TRVs.
@@ -210,7 +211,7 @@ Copy `custom_components/thermomancer` into your Home Assistant `config/custom_co
 Not planned yet, but wanted eventually:
 
 - **Sun.** Model warmth from the sun (its position, and cloud cover from a weather integration), so a sunny afternoon isn't mistaken for a prediction error.
-- **Air conditioning.** Treat an air conditioner that heats as a heat source, and don't fight it.
+- **Air conditioning, the rest.** The controller and planner counting on the airco's heat, and séances that run it. Recording and learning it is done; see *Air conditioner* above.
 - **Heating and cooling in one thermostat.** The room thermostat and card offer Heat, Cool and Auto, so you don't switch entities between summer and winter. It builds on air conditioning support, and the airco is only controlled as safely as a séance step: opt-in, snapshot and restore, compressor protection.
 - **Rooms affecting each other.** Heat flowing between rooms, for example through an open door.
 

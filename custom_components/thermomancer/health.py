@@ -25,6 +25,12 @@ ISSUE_WRITES = "valve_writes_failing"
 ISSUE_OFFSET = "trv_offset"
 ISSUE_EXTERNAL = "trv_external_sensor"
 ISSUE_READS_LOW = "trv_reads_low"
+ISSUE_AIRCO_UNAVAILABLE = "airco_unavailable"
+ISSUE_AIRCO_SIGNALS = "airco_signals"
+ISSUE_AIRCO_DEFROST = "airco_defrost_stuck"
+# The air conditioner's sensors disagreeing, or a defrost that never ends, this long.
+AIRCO_CONFLICT_MINUTES = 10
+AIRCO_DEFROST_MINUTES = 90
 # Issues with a Fix button that changes a TRV setting.
 TRV_SETTING_ISSUES = (ISSUE_OFFSET, ISSUE_EXTERNAL)
 
@@ -47,6 +53,11 @@ class HealthInput:
     # While held at the frost backstop: the TRV's own reading and its setpoint.
     trv_reading: float | None = None
     trv_setpoint: float | None = None
+    # Minutes in a row the air conditioner has been unavailable, its compressor and its
+    # mode or power have disagreed, or its defrost sensor has been on.
+    airco_unavailable_minutes: float = 0.0
+    airco_conflict_minutes: float = 0.0
+    airco_defrost_minutes: float = 0.0
 
 
 def drift_threshold(validated_rmse_3h: float | None) -> float:
@@ -91,4 +102,10 @@ def evaluate(h: HealthInput, active: set[str]) -> dict[str, dict[str, str]]:
             "reading": f"{h.trv_reading:g}",
             "setpoint": f"{h.trv_setpoint:g}",
         }
+    if h.airco_unavailable_minutes >= DEVICE_MISSING_MINUTES:
+        issues[ISSUE_AIRCO_UNAVAILABLE] = {"minutes": f"{h.airco_unavailable_minutes:.0f}"}
+    if h.airco_conflict_minutes >= AIRCO_CONFLICT_MINUTES:
+        issues[ISSUE_AIRCO_SIGNALS] = {"minutes": f"{h.airco_conflict_minutes:.0f}"}
+    if h.airco_defrost_minutes >= AIRCO_DEFROST_MINUTES:
+        issues[ISSUE_AIRCO_DEFROST] = {"minutes": f"{h.airco_defrost_minutes:.0f}"}
     return issues

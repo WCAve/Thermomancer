@@ -45,6 +45,7 @@ class StepObs:
     u: float | None  # 0..1 when known for the whole step
     p_kw: float
     window_open: bool
+    p_air: float = 0.0  # air conditioner kW, + heating, - cooling
 
 
 @dataclass
@@ -56,6 +57,7 @@ class _Acc:
     outs: list[float] = field(default_factory=list)
     us: list[float | None] = field(default_factory=list)
     ps: list[float] = field(default_factory=list)
+    airs: list[float] = field(default_factory=list)
     window: bool = False
 
 
@@ -126,6 +128,7 @@ class ShadowScorer:
         p_w: float | None,
         window_open: bool,
         fit: ModelFit | None,
+        p_air: float = 0.0,
     ) -> bool:
         """Add one minute. Returns True when a step closed (and was scored)."""
         step = int(ts // STEP_SECONDS)
@@ -146,6 +149,7 @@ class ShadowScorer:
             acc.outs.append(t_out)
         acc.us.append(None if valve is None else valve / 100.0)
         acc.ps.append((p_w or 0.0) / 1000.0)
+        acc.airs.append(p_air)
         acc.window = acc.window or window_open
         return closed
 
@@ -161,6 +165,7 @@ class ShadowScorer:
             u=sum(known) / len(known) if len(known) == len(acc.us) else None,
             p_kw=_mean(acc.ps) or 0.0,
             window_open=acc.window,
+            p_air=_mean(acc.airs) or 0.0,
         )
         if self.buffer and self.buffer[-1].step != obs.step - 1:
             self.buffer.clear()  # a gap: replays can't cross it
@@ -185,11 +190,11 @@ class ShadowScorer:
         t_room, t_rad = start.t_room, start.t_rad
         for o in window[:-1]:
             if full:
-                t_room, t_rad = fit.step(t_room, t_rad, o.u or 0.0, o.t_out, o.p_kw)
+                t_room, t_rad = fit.step(t_room, t_rad, o.u or 0.0, o.t_out, o.p_kw, o.p_air)
             else:
                 # Room part only: the radiator follows what was measured.
                 assert o.t_rad is not None
-                t_room, _ = fit.step(t_room, o.t_rad, 0.0, o.t_out, o.p_kw)
+                t_room, _ = fit.step(t_room, o.t_rad, 0.0, o.t_out, o.p_kw, o.p_air)
             if not math.isfinite(t_room):
                 return
         self.errors.append(
@@ -259,12 +264,14 @@ def forecast(
     t_out: float | None,
     p_kw: float,
     steps: int,
+    p_air: float = 0.0,
 ) -> float | None:
     """Room temperature after `steps` 5-minute steps with all inputs held."""
     if not fit.usable:
         return None
-    for _ in range(steps):
-        t_room, t_rad = fit.step(t_room, t_rad, u, t_out, p_kw)
+    for i in range(steps):
+        # The air conditioner is assumed to keep going for an hour, then stop.
+        t_room, t_rad = fit.step(t_room, t_rad, u, t_out, p_kw, p_air if i < H1 else 0.0)
         if not math.isfinite(t_room):
             return None
     return t_room

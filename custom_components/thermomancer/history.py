@@ -70,6 +70,24 @@ def segments(rows: Sequence[Row]) -> list[dict[str, Any]]:
     return out
 
 
+def airco_runs(rows: Sequence[Row]) -> list[dict[str, Any]]:
+    """Runs of the air conditioner heating, cooling or defrosting: {start, end, kind}."""
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if row.airco_defrost:
+            kind = "defrost"
+        elif row.airco_dir:
+            kind = "heat" if row.airco_dir > 0 else "cool"
+        else:
+            continue
+        last = out[-1] if out else None
+        if last and last["kind"] == kind and row.ts - last["end"] <= GAP_SECONDS:
+            last["end"] = row.ts
+        else:
+            out.append({"start": row.ts, "end": row.ts, "kind": kind})
+    return out
+
+
 def gaps(rows: Sequence[Row], start: float, end: float) -> list[dict[str, float]]:
     """Stretches longer than 10 minutes with no row at all, or no room temperature."""
     out: list[dict[str, float]] = []
@@ -86,12 +104,19 @@ def gaps(rows: Sequence[Row], start: float, end: float) -> list[dict[str, float]
 
 
 def to_csv(rows: Sequence[Row]) -> str:
-    """Raw minutes as CSV."""
-    lines = ["ts,t_room,t_radiator,t_outdoor,valve,heat_power,window_open,mode"]
+    """Raw minutes as CSV; the air conditioner's columns only when a row has one."""
+    airco = any(r.airco_dir is not None for r in rows)
+    head = "ts,t_room,t_radiator,t_outdoor,valve,heat_power,window_open,mode"
+    lines = [head + (",airco_dir,airco_power,airco_hz,airco_defrost" if airco else "")]
     for r in rows:
         vals = [r.ts, r.t_room, r.t_radiator, r.t_outdoor, r.valve, r.heat_power]
-        lines.append(
+        line = (
             ",".join("" if v is None else f"{v:g}" for v in vals)
             + f",{int(r.window_open)},{r.mode}"
         )
+        if airco:
+            extra = [r.airco_dir, r.airco_power, r.airco_hz]
+            line += "," + ",".join("" if v is None else f"{v:g}" for v in extra)
+            line += f",{int(r.airco_defrost)}"
+        lines.append(line)
     return "\n".join(lines) + "\n"

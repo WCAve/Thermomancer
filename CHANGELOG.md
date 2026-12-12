@@ -6,6 +6,17 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
+### Added
+
+- **Air conditioner support, phases 1 and 2.** In a room's settings you can now pick an air conditioner (its climate entity, and optionally its compressor frequency, its power and its defrost sensor). Thermomancer **only records and learns from it; it never switches it.**
+  - Each minute it records whether the unit is really heating or cooling (the compressor decides, so fan only counts as nothing), its power, its compressor speed and whether it is defrosting. A dropout of the unit counts as unknown, never as off.
+  - The model gets separate heating and cooling terms for it, fitted per kilowatt. They are used only when cross-validation shows they predict better than the same model without them; the model sheet says which happened. Until then they are learned in the background and the old model keeps running. Defrosts and the ten minutes after one are left out of learning.
+  - The charts shade when the airco heats, cools or defrosts, the CSV export gets its columns, and the shadow scorer and the live forecast take it into account (the forecast assumes it keeps running for an hour).
+  - New Repairs issues: the airco unavailable for 30 minutes, its compressor, mode and power disagreeing for 10 minutes, and a defrost sensor stuck on for 90 minutes.
+- The controller and planner don't use the airco yet, and séances don't run it.
+
 ## [0.7.5] - 2026-12-12
 
 ### Added

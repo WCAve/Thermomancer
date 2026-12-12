@@ -32,6 +32,8 @@ def simulate(
     pc: bool = True,
     control: bool = False,
     true: dict[str, float] | None = None,
+    airco: bool = False,
+    defrost_at: int | None = None,
 ) -> list[Row]:
     """Minute rows from a known 2-node house, sun-free.
 
@@ -65,8 +67,12 @@ def simulate(
         u = valve / 100 if (seance or control) else (0.3 if t_room < 21 else 0.0)
         open_ = window_minutes is not None and window_minutes[0] <= m < window_minutes[1]
         loss = 3.0 if open_ else 0.0
+        # The air conditioner heats for 75 of every 450 minutes, at 0.8 kW.
+        air_on = airco and (m // 75) % 6 == 3
+        p_air = 0.8 if air_on else 0.0
         d_room = (
-            true["a"] * (t_rad - t_room)
+            true.get("h", 0.0) * p_air
+            + true["a"] * (t_rad - t_room)
             + (true["b"] + loss) * (t_out - t_room)
             + true["c"] * p_kw
             + true["d"]
@@ -84,6 +90,9 @@ def simulate(
                 heat_power=round(p_kw * 1000),
                 window_open=open_,
                 mode="seance_experimenting" if seance else ("control_pi" if control else "observe"),
+                airco_dir=(1.0 if air_on else 0.0) if airco else None,
+                airco_power=(800.0 if air_on else 3.0) if airco else None,
+                airco_defrost=defrost_at is not None and defrost_at <= m < defrost_at + 5,
             )
         )
     return rows
