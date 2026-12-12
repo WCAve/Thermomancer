@@ -13,7 +13,9 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   heating control, which runs unless the room is set to Learn only. Both produce learning
   data: the model trusts the valve position whenever Thermomancer holds it. Either way a snapshot is persisted first and
   restored on stop, unload, restart, stale sensors (séance) or any outside change to the
-  valve. Thermomancer never controls other thermostat integrations (such as Versatile
+  valve. A séance that a restart or reload interrupts resumes by itself (`seance_resume`, set
+  when it starts, cleared whenever it ends otherwise) once the TRV, room sensor and first model
+  fit are back, within 30 minutes and before `back_by`; the valve is never held across the restart. Thermomancer never controls other thermostat integrations (such as Versatile
   Thermostat); the user disables those by hand. Heating control is on by default; the per-room
   option *Learn only* (`learn_only`) switches it off. It starts with the PI controller; the predictive
   planner is only used once the model has passed a week of shadow mode. The thermostat's

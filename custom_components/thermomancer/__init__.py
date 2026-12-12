@@ -117,6 +117,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         if seance_start := room_saved.get("seance_start"):
             room.seance_start = dt_util.parse_datetime(seance_start)
         room.seance_planned = bool(room_saved.get("seance_planned", False))
+        room.seance_resume = bool(room_saved.get("seance_resume", False))
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
         # Before 0.3, "off" meant "control not switched on" and was the default;
         # now Off holds the minimum, so older saved states start in Heat.
@@ -148,11 +149,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             restored = await room.async_restore()
             if owner == "seance":
                 room.notify(
-                    "Séance stopped: Home Assistant restarted while it was running. "
+                    "Séance interrupted: Home Assistant restarted while it was running. "
                     + (
-                        "The room is handed back; start a new séance when you like."
+                        "The room is handed back."
                         if restored
                         else "The TRV isn't online yet; Thermomancer puts it back as soon as it is."
+                    )
+                    + (
+                        " The séance resumes by itself."
+                        if room.seance_resume
+                        else " Start a new séance when you like."
                     )
                 )
     # Heating control picks up again with a fresh snapshot.
@@ -299,6 +305,7 @@ def _state(data: ThermomancerData) -> dict:
             "back_by": room.back_by.isoformat() if room.back_by else None,
             "seance_start": room.seance_start.isoformat() if room.seance_start else None,
             "seance_planned": room.seance_planned,
+            "seance_resume": room.seance_resume,
             "shadow": room.shadow.as_dict(),
             "hvac_on": room.hvac_on,
             "resume_target": room.resume_target,
@@ -350,7 +357,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
     data = entry.runtime_data
     for room in data.rooms.values():
         if room.seance_active:
-            await room.async_stop_seance("Thermomancer was reloaded or stopped")
+            await room.async_stop_seance("Thermomancer was reloaded or stopped", resume=True)
         elif room.control_active:
             # Give the valve back but remember hvac_on, so control resumes after a reload.
             await room.async_restore()

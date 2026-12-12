@@ -94,6 +94,9 @@ WATCHDOG_AFTER = timedelta(minutes=10)
 RESTORE_TIMEOUT = 20
 # Home Assistant gives all shutdown jobs 20 seconds together; stay inside that.
 SHUTDOWN_RESTORE_TIMEOUT = 15
+# After a restart, how long a séance that was running waits for the TRV, the room sensor
+# and the first model fit before it gives up on resuming.
+RESUME_WAIT = timedelta(minutes=30)
 # Give the TRV this long to report a value we wrote before checking for conflicts.
 WRITE_SETTLE = timedelta(minutes=3)
 # Séance suggestions: only once a room has recorded this long, and at most this often.
@@ -184,6 +187,10 @@ class Room:
         # A planned séance: it starts by itself at seance_start while seance_planned.
         self.seance_start: datetime | None = None
         self.seance_planned = False
+        # True from the moment a séance starts until it ends for any reason but a restart,
+        # so a restart (or a reload) in the middle of one picks it up again.
+        self.seance_resume = False
+        self._resume_since: datetime | None = None
         self.planner: SeancePlanner | None = None
         self.decision: Decision | None = None
         self.snapshot: dict[str, Any] | None = None
@@ -493,6 +500,8 @@ class Room:
             self.save_state()
             _LOGGER.info("%s: starting the planned séance", self.name)
             await self.async_start_seance()
+            return
+        if self.seance_resume and self.planner is None and await self._try_resume(now):
             return
         async with self._busy:
             r = self.read(now)
@@ -1005,34 +1014,41 @@ class Room:
         coverage = self.model.coverage if self.model is not None else {}
         return {r.key: max(0.0, r.needed_hours - coverage.get(r.key, 0.0)) for r in REGIMES}
 
-    async def async_start_seance(self) -> None:
-        """Take over the valve and start experimenting."""
+    async def async_start_seance(self, *, resume: bool = False) -> bool:
+        """Take over the valve and start experimenting. Returns whether it started.
+
+        A resume after a restart is quiet when it can't start yet: it is tried again
+        the next minute.
+        """
         now = dt_util.now()
         if self.planner is not None:
-            return
+            return False
         if (problem := self.can_start(now)) is not None:
-            self.notify(f"Séance not started: {problem}.")
+            if not resume:
+                self.notify(f"Séance not started: {problem}.")
             self.notify_listeners()
-            return
+            return False
         assert self.back_by is not None
         if self.control_active:
             # The séance takes precedence; heating control resumes when it ends.
             await self.async_restore()
             self.control_plan = None
         if self.snapshot is not None or not self.devices_ready():
-            self.notify(
-                "Séance not started: the TRV isn't available, or hasn't been handed back "
-                "from earlier yet. Try again in a few minutes."
-            )
+            if not resume:
+                self.notify(
+                    "Séance not started: the TRV isn't available, or hasn't been handed back "
+                    "from earlier yet. Try again in a few minutes."
+                )
             self.notify_listeners()
-            return
+            return False
         try:
             await self._take_over("seance")
         except TakeoverFailed as err:
-            self.notify(f"Séance not started: the TRV didn't accept the settings ({err}).")
+            if not resume:
+                self.notify(f"Séance not started: the TRV didn't accept the settings ({err}).")
             await self._sync_control()
             self.notify_listeners()
-            return
+            return False
         self.planner = SeancePlanner(
             SeanceSettings(
                 back_by=self.back_by,
@@ -1045,10 +1061,53 @@ class Room:
             started=now,
         )
         self._last_written = None
+        self.seance_resume = True
         self.save_state()
         _LOGGER.info("%s: séance started, back by %s", self.name, self.back_by)
         self.notify_listeners()
         await self.async_tick(now)
+        return True
+
+    async def _try_resume(self, now: datetime) -> bool:
+        """After a restart: carry on with the séance that was running.
+
+        Waits (quietly) until the TRV is back, the room sensor reports and the first model
+        fit has run, so the new séance aims at what is really still missing. Gives up, and
+        says so, when back-by is too close or the wait runs out. Returns True once the
+        séance is running again.
+        """
+        if self.restore_pending or self.owner == "seance":
+            return False  # the TRV hasn't been handed back yet
+        if self._resume_since is None:
+            self._resume_since = now
+        problem = None
+        if self.back_by is None or self.back_by <= now:
+            problem = "its 'back by' time has passed"
+        elif (why := self.can_start(now)) is not None:
+            problem = why
+        elif now - self._resume_since > RESUME_WAIT:
+            problem = "the TRV or the room sensor didn't come back in time"
+        if problem is not None:
+            self.seance_resume = False
+            self._resume_since = None
+            self.save_state()
+            _LOGGER.info("%s: séance not resumed: %s", self.name, problem)
+            self.notify(
+                f"Séance not resumed after the restart: {problem}. Start a new one when you like."
+            )
+            self.notify_listeners()
+            return False
+        if not self.devices_ready() or self.model is None or self.read(now).room_stale:
+            return False
+        if not await self.async_start_seance(resume=True):
+            return False
+        self._resume_since = None
+        _LOGGER.info("%s: séance resumed after a restart", self.name)
+        self.notify(
+            "Séance resumed after the restart. It aims at the data still missing and the "
+            f"room is back by {self.back_by:%H:%M}."
+        )
+        return True
 
     async def _take_over(self, owner: str) -> None:
         """Snapshot the TRV (persisted first), then set it up for Thermomancer's valve.
@@ -1092,23 +1151,26 @@ class Room:
             raise TakeoverFailed(str(err)) from err
         self._write_ok()
 
-    async def async_stop_seance(self, reason: str = "you stopped it") -> None:
-        """Stop on request."""
+    async def async_stop_seance(self, reason: str = "you stopped it", resume: bool = False) -> None:
+        """Stop on request. With `resume` the séance carries on when Thermomancer starts again."""
         async with self._busy:
-            await self._end_seance(reason)
+            await self._end_seance(reason, resume=resume)
         self.notify_listeners()
 
-    async def _end_seance(self, reason: str, failed: bool = False) -> None:
+    async def _end_seance(self, reason: str, failed: bool = False, resume: bool = False) -> None:
         self.planner = None
         self.decision = None
+        self.seance_resume = resume
+        self.save_state()
         restored = await self.async_restore()
-        verb = "stopped" if failed else "ended"
+        verb = "paused" if resume else "stopped" if failed else "ended"
         back = (
             "The TRV is back to how it was before the séance."
             if restored
             else "The TRV isn't responding yet; Thermomancer keeps trying to put it back."
         )
-        self.notify(f"Séance {verb}: {reason}. {back}")
+        again = " It resumes by itself when Thermomancer starts again." if resume else ""
+        self.notify(f"Séance {verb}: {reason}. {back}{again}")
         if self.on_seance_end is not None:
             self.on_seance_end()
         # Hand the room back to heating control.
@@ -1242,6 +1304,7 @@ class Room:
         if self.planner is not None:
             self.planner = None
             self.decision = None
+        self.seance_resume = False  # a hung loop isn't resumed on its own
         self.control_stopped = "Thermomancer's control loop stopped responding"
         restored = await self._restore_with_timeout()
         self.save_state()
@@ -1265,7 +1328,7 @@ class Room:
         Runs as a shutdown job, before Home Assistant stops any integration, so ZHA
         is still up to carry the writes. Best effort: if the TRV doesn't take it in
         time, the snapshot stays and the restore happens at the next start. Heating
-        control takes over again after the restart; a running séance ends.
+        control takes over again after the restart, and a running séance resumes.
         """
         self._stopping = True
         if self.owner is None:
@@ -1276,12 +1339,13 @@ class Room:
         restored = await self._restore_with_timeout(SHUTDOWN_RESTORE_TIMEOUT)
         if seance:
             self.notify(
-                "Séance stopped: Home Assistant is shutting down. "
+                "Séance paused: Home Assistant is shutting down. "
                 + (
                     "The TRV is back to how it was before the séance."
                     if restored
                     else "Thermomancer puts the TRV back when Home Assistant starts again."
                 )
+                + " The séance resumes by itself after the restart."
             )
         if restored:
             _LOGGER.info("%s: TRV handed back at shutdown", self.name)

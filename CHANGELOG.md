@@ -6,6 +6,12 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-12
+
+### Added
+
+- A running séance now **resumes after a restart or reload** of Home Assistant or Thermomancer. The TRV is still handed back for the restart; once the TRV, the room sensor and the first model fit are back, the séance starts again with the same *Back by* time, aimed at the data still missing. It gives up, and tells you, if *Back by* has passed, there's no time left for it, or nothing comes back within 30 minutes. A séance you switch off yourself never resumes.
+
 ### Fixed
 
 - The room card and the panel load the chart code with the same version as themselves, so an update can no longer leave a cached old chart next to a new card.
