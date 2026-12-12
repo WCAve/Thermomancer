@@ -19,7 +19,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
+from .airco import direction as airco_direction
 from .const import (
+    AIRCO_ACTIVE_WATTS,
+    CONF_AIRCO,
+    CONF_AIRCO_DEFROST,
+    CONF_AIRCO_FREQUENCY,
+    CONF_AIRCO_POWER,
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
     CONF_COMFORT_TEMPERATURE,
@@ -125,6 +131,20 @@ class Readings:
     window_open: bool
     room_stale: bool
     window_detected: bool = False
+    # Air conditioner, when the room has one: +1 heating, -1 cooling, 0 idle (None: unknown).
+    airco_dir: float | None = None
+    airco_power: float | None = None  # W
+    airco_hz: float | None = None
+    airco_defrost: bool = False
+    airco_unavailable: bool = False
+    airco_conflict: bool = False  # compressor and mode or power disagree
+
+    @property
+    def p_air(self) -> float:
+        """Air conditioner kW, + heating, - cooling; 1 stands for "on" without a meter."""
+        if not self.airco_dir:
+            return 0.0
+        return self.airco_dir * (1.0 if self.airco_power is None else self.airco_power / 1000.0)
 
 
 def _float(state: State | None) -> float | None:
@@ -159,6 +179,10 @@ class Room:
         self.valve_closing: str | None = cfg.get(CONF_VALVE_CLOSING)
         self.heat_sources: list[str] = cfg.get(CONF_HEAT_SOURCES, [])
         self.window_sensors: list[str] = cfg.get(CONF_WINDOW_SENSORS, [])
+        self.airco: str | None = cfg.get(CONF_AIRCO)
+        self.airco_frequency: str | None = cfg.get(CONF_AIRCO_FREQUENCY)
+        self.airco_power: str | None = cfg.get(CONF_AIRCO_POWER)
+        self.airco_defrost: str | None = cfg.get(CONF_AIRCO_DEFROST)
         self.comfort_min = max(
             float(cfg.get(CONF_COMFORT_MIN, DEFAULT_COMFORT_MIN)), FROST_PROTECTION
         )
@@ -227,6 +251,7 @@ class Room:
         # Health
         self.issues: set[str] = set()
         self._trv_missing_since: datetime | None = None
+        self._airco_since: dict[str, datetime] = {}
         # Called after a séance ends, so the integration can learn from it.
         self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
@@ -413,6 +438,7 @@ class Room:
             r.heat_power,
             r.window_open,
             self.model,
+            r.p_air,
         )
         if not closed:
             return
@@ -427,8 +453,8 @@ class Room:
             return
         p_kw = (r.heat_power or 0.0) / 1000
         args = (fit, r.t_room, r.t_radiator, u, r.t_outdoor, p_kw)
-        self.forecast_1h = forecast(*args, H1)
-        self.forecast_3h = forecast(*args, H3)
+        self.forecast_1h = forecast(*args, H1, r.p_air)
+        self.forecast_3h = forecast(*args, H3, r.p_air)
 
     # ----------------------------------------------------------------- readings
 
@@ -476,6 +502,7 @@ class Room:
             raw = trv.attributes.get("current_temperature")
             t_rad = float(raw) if isinstance(raw, (int, float)) else None
         powers = [p for p in (_float(get(e)) for e in self.heat_sources) if p is not None]
+        airco = self._read_airco(t_room)
         return Readings(
             t_room=t_room,
             t_radiator=t_rad,
@@ -486,7 +513,43 @@ class Room:
                 (s := get(e)) is not None and s.state == STATE_ON for e in self.window_sensors
             ),
             room_stale=room_stale,
+            **airco,
         )
+
+    def _read_airco(self, t_room: float | None) -> dict[str, Any]:
+        """The air conditioner's side of Readings; empty when the room has none."""
+        if self.airco is None:
+            return {}
+        get = self.hass.states.get
+        state = get(self.airco)
+        hz = _float(get(self.airco_frequency)) if self.airco_frequency else None
+        watts = _float(get(self.airco_power)) if self.airco_power else None
+        defrost = self.airco_defrost is not None and (
+            (d := get(self.airco_defrost)) is not None and d.state == STATE_ON
+        )
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            # A drop-out is unknown, never "off".
+            return {"airco_unavailable": True, "airco_defrost": defrost}
+        target = state.attributes.get("temperature")
+        conflict = hz is not None and (
+            (hz > 0 and state.state in ("off", "fan_only", "dry"))
+            or (hz == 0 and watts is not None and watts > 2 * AIRCO_ACTIVE_WATTS)
+        )
+        return {
+            "airco_conflict": conflict,
+            "airco_dir": airco_direction(
+                state.state,
+                state.attributes.get("hvac_action"),
+                hz,
+                watts,
+                t_room,
+                float(target) if isinstance(target, (int, float)) else None,
+                AIRCO_ACTIVE_WATTS,
+            ),
+            "airco_power": watts,
+            "airco_hz": hz,
+            "airco_defrost": defrost,
+        }
 
     # --------------------------------------------------------------------- tick
 
@@ -540,6 +603,10 @@ class Room:
                     heat_power=r.heat_power,
                     window_open=r.window_open,
                     mode=mode,
+                    airco_dir=r.airco_dir,
+                    airco_power=r.airco_power,
+                    airco_hz=r.airco_hz,
+                    airco_defrost=r.airco_defrost,
                 )
             )
             self.last_tick = now
@@ -588,6 +655,7 @@ class Room:
                 trv_missing_minutes=missing_minutes,
                 write_failures=self.write_failures,
                 write_error=self.write_error,
+                **self._airco_health(now, r),
                 **self._trv_health(),
             ),
             self.issues,
@@ -621,6 +689,23 @@ class Room:
         for key in self.issues - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{self.id}")
         self.issues = set(wanted)
+
+    def _airco_health(self, now: datetime, r: Readings) -> dict[str, float]:
+        """Minutes in a row each air conditioner problem has lasted."""
+        if self.airco is None:
+            return {}
+        out: dict[str, float] = {}
+        for key, active in (
+            ("airco_unavailable_minutes", r.airco_unavailable),
+            ("airco_conflict_minutes", r.airco_conflict),
+            ("airco_defrost_minutes", r.airco_defrost),
+        ):
+            if not active:
+                self._airco_since.pop(key, None)
+                continue
+            since = self._airco_since.setdefault(key, now)
+            out[key] = (now - since).total_seconds() / 60
+        return out
 
     def trv_settings(self) -> dict[str, str]:
         """The TRV's setting entities that can fight the frost backstop, by issue key.

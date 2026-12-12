@@ -21,6 +21,10 @@ CONF_TRV: Final = "trv"
 CONF_VALVE_OPENING: Final = "valve_opening"
 CONF_VALVE_CLOSING: Final = "valve_closing"
 CONF_HEAT_SOURCES: Final = "heat_sources"
+CONF_AIRCO: Final = "airco"
+CONF_AIRCO_FREQUENCY: Final = "airco_frequency"
+CONF_AIRCO_POWER: Final = "airco_power"
+CONF_AIRCO_DEFROST: Final = "airco_defrost"
 CONF_WINDOW_SENSORS: Final = "window_sensors"
 CONF_COMFORT_MIN: Final = "comfort_min"
 CONF_COMFORT_MAX: Final = "comfort_max"
@@ -46,6 +50,10 @@ DEFAULT_RECOVERY_LEAD: Final = 180
 # Absolute safety limits, never configurable past these.
 FROST_PROTECTION: Final = 12.0
 HARD_MAX_TEMPERATURE: Final = 27.0
+
+# An air conditioner without a compressor-frequency sensor counts as running above this
+# many watts (fan only draws far less).
+AIRCO_ACTIVE_WATTS: Final = 150.0
 
 TICK_INTERVAL: Final = timedelta(minutes=1)
 # A sensor that has not reported for this long counts as stale.

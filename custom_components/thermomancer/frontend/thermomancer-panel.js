@@ -2,7 +2,7 @@
 
 // The chart module shares this file's ?v=<version>, so an update never pairs a new
 // card with a cached chart.
-const { CHART_CSS, COLORS, chart, esc, fmt, modeColor } = await import(
+const { CHART_CSS, COLORS, aircoBands, chart, esc, fmt, modeColor } = await import(
   `./thermomancer-chart.js${new URL(import.meta.url).search}`
 );
 
@@ -29,6 +29,15 @@ const COEFFICIENTS = {
   e: ["Valve → radiator", "°C per hour with the valve fully open"],
   f: ["Radiator → room loss", "per hour, how fast the radiator gives its heat away"],
   g: ["Radiator drift", "°C per hour"],
+  h: ["Airco heating", "°C per hour per kW of electrical power"],
+  k: ["Airco cooling", "°C per hour per kW of electrical power"],
+};
+
+const AIRCO_STATUS = {
+  none: "no air conditioner data",
+  waiting: "heating or cooling seen, not validated yet, so not used",
+  rejected: "validated, but predicts no better than without it, so not used",
+  used: "validated, and used in predictions",
 };
 
 const BLOCKED = {
@@ -332,6 +341,7 @@ class ThermomancerPanel extends HTMLElement {
     return [
       ...hist.segments.map((g) => ({ start: g.start, end: g.end + 60, color: modeColor(g.mode) })),
       ...hist.gaps.map((g) => ({ start: g.start, end: g.end, color: "rgba(219, 68, 55, 0.08)" })),
+      ...aircoBands(hist.airco),
     ];
   }
 
@@ -405,6 +415,9 @@ class ThermomancerPanel extends HTMLElement {
       ["Learning from", room.learn_since ? ago(new Date(room.learn_since * 1000).toISOString()) + " <small>(model reset)</small>" : "the last 60 days"],
       ["Status", `${esc(m.status)}${m.fitted_at ? `, fitted ${ago(new Date(m.fitted_at * 1000).toISOString())}` : ""}`],
       ["Data", `${fmt(m.learning_hours, 1)} h with a known valve (${fmt(m.seance_hours, 1)} h séance, ${fmt(m.control_hours, 1)} h heating control), ${fmt(m.total_hours, 0)} h recorded`],
+      ...(room.readings?.airco !== undefined && room.readings?.airco !== null
+        ? [["Air conditioner", `${AIRCO_STATUS[m.airco_status] || esc(m.airco_status)}${m.airco_rmse_3h != null ? ` <small>(3 h error ${fmt(m.airco_rmse_3h, 2)} with it, ${fmt(m.airco_base_rmse_3h, 2)} without)</small>` : ""}`]]
+        : []),
       ["Heat loss", m.heat_loss_w_per_k != null ? `${fmt(m.heat_loss_w_per_k, 0)} W/°C` : "<small>needs a heat source with watts</small>"],
       ["Cooling time constant", fmt(m.outdoor_time_constant_h, 1, " h")],
       ["Radiator time constant", fmt(m.radiator_time_constant_h, 1, " h")],

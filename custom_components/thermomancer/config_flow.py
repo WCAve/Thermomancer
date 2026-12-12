@@ -16,6 +16,10 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_AIRCO,
+    CONF_AIRCO_DEFROST,
+    CONF_AIRCO_FREQUENCY,
+    CONF_AIRCO_POWER,
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
     CONF_COMFORT_TEMPERATURE,
@@ -111,6 +115,18 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
             ),
             _opt(CONF_HEAT_SOURCES, d): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True)
+            ),
+            _opt(CONF_AIRCO, d): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="climate")
+            ),
+            _opt(CONF_AIRCO_FREQUENCY, d): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor")
+            ),
+            _opt(CONF_AIRCO_POWER, d): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor", device_class="power")
+            ),
+            _opt(CONF_AIRCO_DEFROST, d): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="binary_sensor")
             ),
             _opt(CONF_WINDOW_SENSORS, d): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)

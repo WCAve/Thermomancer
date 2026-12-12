@@ -28,6 +28,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
 - Never send `hvac_mode: off` (or `turn_off`) to a TRV, anywhere: Sonoff TRVZBs then
   ignore valve writes and may heat by themselves. `Room._call` turns such calls into the
   TRV's lowest setpoint, and the test FakeHome fails any test that tries.
+- Thermomancer only records and learns an air conditioner (room option `airco`); it never writes to it. Its model terms (`h`, `k`) are used only when cross-validation beats the model without them. Writing to an airco is a separate phase that needs the user's approval.
 - Heavy numeric work (model fits, planning) runs in the executor, never on the event loop.
 - Keep `strings.json`, `translations/en.json` and `translations/nl.json` in sync.
 
@@ -47,6 +48,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `health.py`: rules for Repairs issues (drift, stale sensor, unavailable TRV, failing valve writes, TRV offset or external sensor, TRV reading near the backstop), pure Python, unit-tested
   - `repairs.py`: fix flows for drift (back to PI, or reset the model) and TRV settings (offset to 0, external sensor off); never acts without the user
   - `diagnostics.py`: the diagnostics download
+  - `airco.py`: reads an air conditioner (heating, cooling or idle; the compressor decides), pure Python, unit-tested
   - `coverage.py`: hours of data per valve regime and the séance suggestion, pure Python, unit-tested
 - `tests/`: pytest with `pytest-homeassistant-custom-component`
 - `.github/workflows/`: Hassfest, HACS validation, Ruff, pytest

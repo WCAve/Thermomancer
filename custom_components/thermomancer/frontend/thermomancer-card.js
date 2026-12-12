@@ -4,7 +4,7 @@
 
 // The chart module shares this file's ?v=<version>, so an update never pairs a new
 // card with a cached chart.
-const { CHART_CSS, COLORS, chart, esc, fmt, modeColor } = await import(
+const { CHART_CSS, COLORS, aircoBands, chart, esc, fmt, modeColor } = await import(
   `./thermomancer-chart.js${new URL(import.meta.url).search}`
 );
 
@@ -83,7 +83,10 @@ class ThermomancerCard extends HTMLElement {
     const m = room.model;
     const s = hist.series;
     const now = Date.now() / 1000;
-    const bands = hist.segments.map((g) => ({ start: g.start, end: g.end + 60, color: modeColor(g.mode) }));
+    const bands = [
+      ...hist.segments.map((g) => ({ start: g.start, end: g.end + 60, color: modeColor(g.mode) })),
+      ...aircoBands(hist.airco),
+    ];
     const forecast = room.shadow.forecast_1h != null
       ? { name: "Forecast", color: COLORS.predicted, t: [now, now + 3600, now + 10800], v: [r.room, room.shadow.forecast_1h, room.shadow.forecast_3h], dash: "4 3" }
       : null;

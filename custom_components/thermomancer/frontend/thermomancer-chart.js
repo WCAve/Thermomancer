@@ -18,6 +18,17 @@ const MODE_COLORS = {
   control_pi: "rgba(67, 160, 71, 0.06)",
 };
 
+const AIRCO_COLORS = {
+  heat: "rgba(219, 68, 55, 0.14)",
+  cool: "rgba(3, 155, 229, 0.16)",
+  defrost: "rgba(0, 188, 212, 0.28)",
+};
+
+// Shaded time ranges for the air conditioner heating, cooling or defrosting.
+export function aircoBands(runs) {
+  return (runs || []).map((g) => ({ start: g.start, end: g.end + 60, color: AIRCO_COLORS[g.kind] }));
+}
+
 export function modeColor(mode) {
   return MODE_COLORS[mode] || "rgba(127, 127, 127, 0.08)";
 }
