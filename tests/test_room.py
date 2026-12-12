@@ -312,3 +312,70 @@ async def test_removing_thermomancer_deletes_its_data(
     assert not db.exists()
     assert not (tmp_path / "thermomancer").exists()
     assert not (tmp_path / ".storage" / f"thermomancer.{entry.entry_id}.state").exists()
+
+
+async def _restart(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Unload and set the integration up again, as a restart does."""
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_a_running_seance_resumes_after_a_restart(hass: HomeAssistant, freezer) -> None:
+    entry, _, home = await setup(hass)
+    await start(hass)
+    assert hass.states.get("switch.woonkamer_seance").state == "on"
+    await _restart(hass, entry)
+    assert hass.states.get("switch.woonkamer_seance").state == "off"
+    assert home.valve() == 25  # handed back while Thermomancer is away
+    await tick(hass, freezer, 3)
+    assert hass.states.get("switch.woonkamer_seance").state == "on"
+    assert hass.states.get("sensor.woonkamer_seance_phase").state == "experimenting"
+
+
+async def test_a_seance_you_stopped_does_not_resume(hass: HomeAssistant, freezer) -> None:
+    entry, _, _ = await setup(hass)
+    await start(hass)
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
+    )
+    await _restart(hass, entry)
+    await tick(hass, freezer, 3)
+    assert hass.states.get("switch.woonkamer_seance").state == "off"
+
+
+async def test_a_seance_past_its_back_by_time_does_not_resume(hass: HomeAssistant, freezer) -> None:
+    entry, _, _ = await setup(hass)
+    await start(hass, hours=4)
+    await _restart(hass, entry)
+    freezer.tick(timedelta(hours=5))
+    await tick(hass, freezer, 1)
+    assert hass.states.get("switch.woonkamer_seance").state == "off"
+    room = next(iter(entry.runtime_data.rooms.values()))
+    assert room.seance_resume is False
+    # A later minute doesn't start anything either.
+    await tick(hass, freezer, 2)
+    assert hass.states.get("switch.woonkamer_seance").state == "off"
+
+
+async def test_a_finished_seance_does_not_resume(hass: HomeAssistant, freezer) -> None:
+    entry, _, _ = await setup(hass)
+    await start(hass, hours=4)
+    await tick(hass, freezer, 4 * 60 + 5)
+    assert hass.states.get("switch.woonkamer_seance").state == "off"
+    await _restart(hass, entry)
+    await tick(hass, freezer, 3)
+    assert hass.states.get("switch.woonkamer_seance").state == "off"
+
+
+async def test_a_resume_waits_for_the_trv(hass: HomeAssistant, freezer) -> None:
+    entry, _, _ = await setup(hass)
+    await start(hass)
+    await _restart(hass, entry)
+    hass.states.async_set("climate.trv", "unavailable")
+    await tick(hass, freezer, 3)
+    assert hass.states.get("switch.woonkamer_seance").state == "off"
+    hass.states.async_set("climate.trv", "heat", {"current_temperature": 21.0, "temperature": 22})
+    await tick(hass, freezer, 2)
+    assert hass.states.get("switch.woonkamer_seance").state == "on"

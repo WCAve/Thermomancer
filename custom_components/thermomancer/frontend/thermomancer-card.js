@@ -2,7 +2,11 @@
 //   type: custom:thermomancer-card
 //   room: Woonkamer        # room name or id; defaults to the first room
 
-import { CHART_CSS, COLORS, chart, esc, fmt, modeColor } from "./thermomancer-chart.js";
+// The chart module shares this file's ?v=<version>, so an update never pairs a new
+// card with a cached chart.
+const { CHART_CSS, COLORS, chart, esc, fmt, modeColor } = await import(
+  `./thermomancer-chart.js${new URL(import.meta.url).search}`
+);
 
 const REFRESH_MS = 60_000;
 
