@@ -211,6 +211,7 @@ Not planned yet, but wanted eventually:
 
 - **Sun.** Model warmth from the sun (its position, and cloud cover from a weather integration), so a sunny afternoon isn't mistaken for a prediction error.
 - **Air conditioning.** Treat an air conditioner that heats as a heat source, and don't fight it.
+- **Heating and cooling in one thermostat.** The room thermostat and card offer Heat, Cool and Auto, so you don't switch entities between summer and winter. It builds on air conditioning support, and the airco is only controlled as safely as a séance step: opt-in, snapshot and restore, compressor protection.
 - **Rooms affecting each other.** Heat flowing between rooms, for example through an open door.
 
 In a room set to *Learn only*, no valve is touched outside a séance you started.
