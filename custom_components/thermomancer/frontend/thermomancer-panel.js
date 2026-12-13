@@ -1,10 +1,26 @@
 // Thermomancer sidebar panel: every room, and a "stats for nerds" view per room.
 
 // The chart module shares this file's ?v=<version>, so an update never pairs a new
-// card with a cached chart.
-const { CHART_CSS, COLORS, aircoBands, chart, esc, fmt, modeColor } = await import(
-  `./thermomancer-chart.js${new URL(import.meta.url).search}`
-);
+// card with a cached chart. It loads in the background: the element must be defined
+// right away, because Home Assistant hands its properties (hass, narrow, panel) to the
+// element as soon as it exists, and properties set before the definition never reach
+// the setters.
+let CHART_CSS, COLORS, aircoBands, chart, esc, fmt, modeColor;
+const chartReady = import(`./thermomancer-chart.js${new URL(import.meta.url).search}`).then((m) => {
+  ({ CHART_CSS, COLORS, aircoBands, chart, esc, fmt, modeColor } = m);
+});
+
+// Properties set on the element before it was defined shadow the class's setters;
+// hand them to the setters instead.
+function upgradeProperties(el, names) {
+  for (const name of names) {
+    if (Object.prototype.hasOwnProperty.call(el, name)) {
+      const value = el[name];
+      delete el[name];
+      el[name] = value;
+    }
+  }
+}
 
 const RANGES = [
   ["6 h", 6],
@@ -93,6 +109,7 @@ class ThermomancerPanel extends HTMLElement {
     this._hours = 24;
     this._roomId = new URLSearchParams(location.search).get("room");
     this._drafts = {};
+    upgradeProperties(this, ["narrow", "panel", "route", "hass"]);
   }
 
   set hass(hass) {
@@ -121,6 +138,7 @@ class ThermomancerPanel extends HTMLElement {
     if (!this._hass || this._busy) return;
     this._busy = true;
     try {
+      await chartReady;
       const res = await this._hass.callWS({ type: "thermomancer/rooms" });
       this._rooms = res.rooms;
       this._db = res.database;
@@ -133,6 +151,11 @@ class ThermomancerPanel extends HTMLElement {
       this._error = err.message || String(err);
     } finally {
       this._busy = false;
+    }
+    if (!chart) {
+      // The chart code itself didn't load: say so rather than stay blank.
+      this.shadowRoot.textContent = `Thermomancer couldn't load its chart code: ${this._error}`;
+      return;
     }
     // Don't redraw under someone typing in a field; the next refresh catches up.
     const focused = this.shadowRoot?.activeElement;

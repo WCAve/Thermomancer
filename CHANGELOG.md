@@ -6,6 +6,12 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-13
+
+### Fixed
+
+- The Thermomancer panel (and sometimes the room card) could stay **blank**, most often in the mobile app. Since 0.7.5 they waited for the chart code before registering, so Home Assistant could hand them their connection too early and it never arrived. They now register at once, pick up anything set before that, and say so if the chart code fails to load.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

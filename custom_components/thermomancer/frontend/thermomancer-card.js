@@ -3,10 +3,26 @@
 //   room: Woonkamer        # room name or id; defaults to the first room
 
 // The chart module shares this file's ?v=<version>, so an update never pairs a new
-// card with a cached chart.
-const { CHART_CSS, COLORS, aircoBands, chart, esc, fmt, modeColor } = await import(
-  `./thermomancer-chart.js${new URL(import.meta.url).search}`
-);
+// card with a cached chart. It loads in the background: the element must be defined
+// right away, because Home Assistant hands its properties (hass, narrow, panel) to the
+// element as soon as it exists, and properties set before the definition never reach
+// the setters.
+let CHART_CSS, COLORS, aircoBands, chart, esc, fmt, modeColor;
+const chartReady = import(`./thermomancer-chart.js${new URL(import.meta.url).search}`).then((m) => {
+  ({ CHART_CSS, COLORS, aircoBands, chart, esc, fmt, modeColor } = m);
+});
+
+// Properties set on the element before it was defined shadow the class's setters;
+// hand them to the setters instead.
+function upgradeProperties(el, names) {
+  for (const name of names) {
+    if (Object.prototype.hasOwnProperty.call(el, name)) {
+      const value = el[name];
+      delete el[name];
+      el[name] = value;
+    }
+  }
+}
 
 const REFRESH_MS = 60_000;
 
@@ -17,9 +33,15 @@ const BLOCKED = {
 };
 
 class ThermomancerCard extends HTMLElement {
+  constructor() {
+    super();
+    upgradeProperties(this, ["hass"]);
+  }
+
   setConfig(config) {
     this._config = config || {};
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    if (this._hass && this.isConnected) this._load();
   }
 
   set hass(hass) {
@@ -46,9 +68,10 @@ class ThermomancerCard extends HTMLElement {
   }
 
   async _load() {
-    if (!this._hass || this._busy) return;
+    if (!this._hass || !this._config || this._busy) return;
     this._busy = true;
     try {
+      await chartReady;
       const { rooms } = await this._hass.callWS({ type: "thermomancer/rooms" });
       const want = this._config.room;
       const room = rooms.find((r) => !want || r.name === want || r.id === want);
@@ -59,6 +82,10 @@ class ThermomancerCard extends HTMLElement {
       const history = await this._hass.callWS({ type: "thermomancer/history", room_id: room.id, hours: 24 });
       this._render(room, history);
     } catch (err) {
+      if (!esc) {
+        this.shadowRoot.textContent = `Thermomancer couldn't load its chart code: ${err.message || err}`;
+        return;
+      }
       this._render(null, null, `Thermomancer: ${err.message || err}`);
     } finally {
       this._busy = false;
