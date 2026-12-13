@@ -42,7 +42,9 @@ const COEFFICIENTS = {
   b: ["Room → outside", "per hour, per °C it is colder outside"],
   c: ["Heat sources", "°C per hour per kW of other heat"],
   d: ["Constant gain", "°C per hour from neighbours, people, sun"],
-  e: ["Valve → radiator", "°C per hour with the valve fully open"],
+  e: ["Valve → radiator", "°C per hour with the valve fully open (at 15 °C outside)"],
+  n: ["Valve curve", "1 is a straight line; higher: small openings give most of the heat"],
+  w: ["Colder outside → hotter water", "°C per hour extra at full valve, per °C below 15 °C outside"],
   f: ["Radiator → room loss", "per hour, how fast the radiator gives its heat away"],
   g: ["Radiator drift", "°C per hour"],
   h: ["Airco heating", "°C per hour per kW of electrical power"],
@@ -56,9 +58,16 @@ const AIRCO_STATUS = {
   used: "validated, and used in predictions",
 };
 
+const SUPPLY_STATUS = {
+  none: "not enough difference in outdoor temperature yet",
+  waiting: "seen, not validated yet, so not used",
+  rejected: "validated, but predicts no better than without it, so not used",
+  used: "validated, and used in predictions",
+};
+
 const BLOCKED = {
   learn_only: "the room is set to Learn only",
-  control_stopped: "it stopped after an outside change (press Heat or Off to restart)",
+  control_stopped: "it stopped (see the notification; press Heat or Off to restart)",
   seance_running: "a séance is running",
 };
 
@@ -437,6 +446,8 @@ class ThermomancerPanel extends HTMLElement {
     return `<section><h2>Model sheet</h2>${table([
       ["Learning from", room.learn_since ? ago(new Date(room.learn_since * 1000).toISOString()) + " <small>(model reset)</small>" : "the last 60 days"],
       ["Status", `${esc(m.status)}${m.fitted_at ? `, fitted ${ago(new Date(m.fitted_at * 1000).toISOString())}` : ""}`],
+      ["Refined on 3-hour forecasts", m.refined ? "yes" : "no <small>(the 5-minute fit validated better)</small>"],
+      ["Outdoor-dependent water", SUPPLY_STATUS[m.supply_status] || esc(m.supply_status || "")],
       ["Data", `${fmt(m.learning_hours, 1)} h with a known valve (${fmt(m.seance_hours, 1)} h séance, ${fmt(m.control_hours, 1)} h heating control), ${fmt(m.total_hours, 0)} h recorded`],
       ...(room.readings?.airco !== undefined && room.readings?.airco !== null
         ? [["Air conditioner", `${AIRCO_STATUS[m.airco_status] || esc(m.airco_status)}${m.airco_rmse_3h != null ? ` <small>(3 h error ${fmt(m.airco_rmse_3h, 2)} with it, ${fmt(m.airco_base_rmse_3h, 2)} without)</small>` : ""}`]]

@@ -184,10 +184,16 @@ class ObservationStore:
         with self._lock:
             if self._conn is None:
                 return 0
-            cur = self._conn.execute(
-                "SELECT COUNT(*) FROM samples WHERE room_id = ? AND mode LIKE ?",
-                (room_id, f"{mode_prefix}%"),
-            )
+            if not mode_prefix:
+                # The primary key's index answers this without reading the rows.
+                cur = self._conn.execute(
+                    "SELECT COUNT(*) FROM samples WHERE room_id = ?", (room_id,)
+                )
+            else:
+                cur = self._conn.execute(
+                    "SELECT COUNT(*) FROM samples WHERE room_id = ? AND mode LIKE ?",
+                    (room_id, f"{mode_prefix}%"),
+                )
             return int(cur.fetchone()[0])
 
     def fetch(self, room_id: str, since: float) -> list[Row]:

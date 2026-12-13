@@ -83,12 +83,35 @@ def test_errors_expire_and_round_trip() -> None:
 
 
 def test_gate() -> None:
-    good = ShadowStats(0.1, 0.2, 0.3, 0.8, 100, 100, 7.5)
+    week = 7.5 * 86400
+    good = ShadowStats(0.1, 0.2, 0.3, 0.8, 1500, 1500, 7.5, week)
     assert good.passed
-    short = ShadowStats(0.1, 0.2, 0.3, 0.8, 100, 100, 3.0)
+    short = ShadowStats(0.1, 0.2, 0.3, 0.8, 1500, 1500, 3.0, 3 * 86400)
     assert not short.passed
-    worse = ShadowStats(0.1, 0.25, 0.3, 0.2, 100, 100, 8.0)
+    worse = ShadowStats(0.1, 0.25, 0.3, 0.2, 1500, 1500, 8.0, 8 * 86400)
     assert not worse.passed
+    sparse = ShadowStats(0.1, 0.2, 0.3, 0.8, 2, 2, 7.5, week)
+    assert not sparse.passed
+
+
+def test_a_steady_week_of_scores_reaches_the_gate() -> None:
+    """Scores every 5 minutes for a week reach seven days, without rounding."""
+    scorer = ShadowScorer()
+    t0 = 1_800_000_000.0
+    for k in range(7 * 288 + 12):
+        ts = t0 + k * 300 + 0.123
+        scorer.errors.append((ts, 36, 20.0, 20.05, 20.3))
+        scorer._trim(ts)
+    stats = scorer.stats()
+    assert stats.seconds >= 7 * 86400
+    assert stats.passed
+
+
+def test_two_scores_a_week_apart_do_not_pass() -> None:
+    scorer = ShadowScorer()
+    t0 = 1_800_000_000.0
+    scorer.errors.extend([(t0, 36, 20.0, 20.1, 20.0), (t0 + 7 * 86400, 36, 20.0, 20.1, 20.3)])
+    assert not scorer.stats().passed
 
 
 def test_live_forecast_and_effort() -> None:

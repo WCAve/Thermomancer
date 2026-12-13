@@ -69,6 +69,7 @@ from .controller import (
     SafetyInput,
     Schedule,
     apply_safety,
+    forecast_pi,
     plan,
     targets,
 )
@@ -473,14 +474,32 @@ class Room:
         if fit is None or not fit.usable or r.t_room is None or r.t_radiator is None:
             self.forecast_1h = self.forecast_3h = None
             return
+        p_kw = (r.heat_power or 0.0) / 1000
+        if self.control_active and (path := self._control_forecast(now, r, fit, p_kw)):
+            # What heating control will actually do: the plan, or the PI controller.
+            self.forecast_1h = path[H1 - 1] if len(path) >= H1 else None
+            self.forecast_3h = path[H3 - 1] if len(path) >= H3 else None
+            return
+        # A séance, or the TRV regulating by itself: the heating effort held.
         u = known_valve / 100 if known_valve is not None else self.shadow.heating_effort(fit)
         if u is None:
             self.forecast_1h = self.forecast_3h = None
             return
-        p_kw = (r.heat_power or 0.0) / 1000
         args = (fit, r.t_room, r.t_radiator, u, r.t_outdoor, p_kw)
         self.forecast_1h = forecast(*args, H1, r.p_air)
         self.forecast_3h = forecast(*args, H3, r.p_air)
+
+    def _control_forecast(
+        self, now: datetime, r: Readings, fit: ModelFit, p_kw: float
+    ) -> list[float]:
+        """Room temperature per 5-minute step ahead under heating control."""
+        assert r.t_room is not None and r.t_radiator is not None
+        plan_ = self.control_plan
+        if plan_ is not None and self._plan_made_at is not None:
+            age = max(0, int((now - self._plan_made_at).total_seconds() // STEP_SECONDS))
+            return list(plan_.temperatures[age:])
+        goals = targets(now, self.target_at, H3)
+        return forecast_pi(fit, self._pi, r.t_room, r.t_radiator, r.t_outdoor, p_kw, goals)
 
     # ----------------------------------------------------------------- readings
 

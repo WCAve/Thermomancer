@@ -62,6 +62,15 @@ def test_comfort_band_overrides_experiment() -> None:
     assert p.decide(T0, room=16.5).reason is Reason.TOO_COLD
 
 
+def test_comfort_band_has_a_margin() -> None:
+    """Near the edge the valve doesn't flip every minute with sensor noise."""
+    p = planner()
+    assert p.decide(T0, room=24.0).reason is Reason.TOO_WARM
+    assert p.decide(T0, room=23.9).reason is Reason.TOO_WARM  # still too close
+    assert p.decide(T0, room=24.0).reason is Reason.TOO_WARM
+    assert p.decide(T0, room=23.6).reason is Reason.EXPERIMENT  # well back inside
+
+
 def test_window_closes_valve() -> None:
     p = planner()
     d = p.decide(T0, room=16.0, window_open=True)

@@ -244,7 +244,11 @@ class WarmupSensor(RoomEntity, SensorEntity):
 
 
 class ForecastSensor(RoomEntity, SensorEntity):
-    """Room temperature the model expects in 1 or 3 hours, heating effort held."""
+    """Room temperature the model expects in 1 or 3 hours.
+
+    Under heating control: with the control doing what it will do (the plan, or the PI
+    controller). Otherwise: with the current heating effort held.
+    """
 
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS

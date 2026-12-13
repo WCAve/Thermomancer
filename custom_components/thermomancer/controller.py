@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -262,3 +262,27 @@ def targets(
 ) -> list[float]:
     """Target temperature for each of the next steps."""
     return [target_at(start + timedelta(seconds=STEP_SECONDS * (k + 1))) for k in range(steps)]
+
+
+def forecast_pi(
+    fit: ModelFit,
+    pi: PIController,
+    t_room: float,
+    t_rad: float,
+    t_out: float | None,
+    p_kw: float,
+    goals: Sequence[float],
+) -> list[float]:
+    """Room temperature per step ahead with the PI controller doing what it will do.
+
+    The controller is copied, so the real one isn't touched. One entry per target.
+    """
+    pi = replace(pi)
+    out = []
+    for target in goals:
+        u = pi.update(target, t_room, p_kw, STEP_SECONDS / 60) / 100
+        t_room, t_rad = fit.step(t_room, t_rad, u, t_out, p_kw)
+        if not math.isfinite(t_room):
+            break
+        out.append(t_room)
+    return out
