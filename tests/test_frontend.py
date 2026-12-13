@@ -20,6 +20,19 @@ def test_ring_drag_in_a_browser() -> None:
     assert run.returncode == 0, run.stdout + run.stderr
 
 
+def test_panel_and_card_render_when_properties_arrive_before_the_code() -> None:
+    run = subprocess.run(
+        [sys.executable, str(Path(__file__).parent / "frontend" / "check_panel.py")],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    if run.returncode == 77:
+        pytest.skip(run.stdout.strip())
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
 def test_chart_module_is_loaded_with_the_card_version():
     """The chart import carries the card's ?v=, so an update can't pair it with a cached chart."""
     from pathlib import Path
