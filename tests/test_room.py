@@ -117,6 +117,15 @@ class FakeHome:
         return 100.0 - closing
 
 
+def assert_frost(hass: HomeAssistant) -> None:
+    """The TRV is in frost protection: 7 °C, opening 100, closing 100 (valve shut)."""
+    trv = hass.states.get("climate.trv")
+    assert trv.state == "heat"
+    assert trv.attributes["temperature"] == 7.0
+    assert hass.states.get("number.valve_open").state == "100"
+    assert hass.states.get("number.valve_close").state == "100"
+
+
 async def setup(hass: HomeAssistant, **room: Any) -> tuple[MockConfigEntry, str, FakeHome]:
     home = FakeHome(hass)
     entry = MockConfigEntry(
@@ -221,11 +230,27 @@ async def test_stale_sensor_aborts(hass: HomeAssistant, freezer) -> None:
     assert home.valve() == 25
 
 
-async def test_trv_switched_off_aborts(hass: HomeAssistant, freezer) -> None:
+async def test_trv_switched_off_is_put_right(hass: HomeAssistant, freezer) -> None:
     await setup(hass)
     await start(hass)
     hass.states.async_set("climate.trv", "off", {"current_temperature": 28.0, "temperature": 30})
     await tick(hass, freezer)
+    assert hass.states.get("switch.woonkamer_seance").state == "on"
+    trv = hass.states.get("climate.trv")
+    assert trv.state == "heat"
+    assert trv.attributes["temperature"] == 7.0
+
+
+async def test_a_trv_switched_off_again_and_again_ends_the_seance(
+    hass: HomeAssistant, freezer
+) -> None:
+    await setup(hass)
+    await start(hass)
+    for _ in range(3):
+        hass.states.async_set(
+            "climate.trv", "off", {"current_temperature": 28.0, "temperature": 30}
+        )
+        await tick(hass, freezer)
     assert hass.states.get("switch.woonkamer_seance").state == "off"
 
 
@@ -289,13 +314,26 @@ async def test_observations_recorded(hass: HomeAssistant, tmp_path, freezer) -> 
     assert count >= 1
 
 
-async def test_someone_else_moving_the_valve_aborts(hass: HomeAssistant, freezer) -> None:
+async def test_someone_else_moving_the_valve_is_put_right(hass: HomeAssistant, freezer) -> None:
     await setup(hass)
     await start(hass)
     hass.states.async_set("number.valve_open", "55")
     hass.states.async_set("number.valve_close", "45")
     await tick(hass, freezer, 5)
+    assert hass.states.get("switch.woonkamer_seance").state == "on"
+    assert hass.states.get("number.valve_open").state == "100"
+
+
+async def test_the_valve_moved_again_and_again_ends_the_seance(
+    hass: HomeAssistant, freezer
+) -> None:
+    await setup(hass)
+    await start(hass)
+    for _ in range(3):
+        hass.states.async_set("number.valve_open", "55")
+        await tick(hass, freezer, 5)
     assert hass.states.get("switch.woonkamer_seance").state == "off"
+    # A Learn only room gets the TRV's own settings back.
     assert hass.states.get("number.valve_open").state == "25"
 
 

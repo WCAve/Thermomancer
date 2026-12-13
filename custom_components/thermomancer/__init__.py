@@ -111,7 +111,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             continue
         room = Room(hass, subentry, outdoor, data.pending.append, save_state)
         room_saved = saved.get(subentry.subentry_id, {})
-        room.snapshot = room_saved.get("snapshot")
+        room.held_by = room_saved.get("held_by")
+        room.trv_own = room_saved.get("trv_own")
+        if (old := room_saved.get("snapshot")) is not None:
+            # Before 0.9 a snapshot both said who held the TRV and kept its settings.
+            room.held_by = old.get("owner", "seance")
+            if not room._looks_held(old.get("trv_temperature")):
+                room.trv_own = {k: v for k, v in old.items() if k != "owner"}
         if back_by := room_saved.get("back_by"):
             room.back_by = dt_util.parse_datetime(back_by)
         if seance_start := room_saved.get("seance_start"):
@@ -120,11 +126,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         room.seance_resume = bool(room_saved.get("seance_resume", False))
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
         # Before 0.3, "off" meant "control not switched on" and was the default;
-        # now Off holds the minimum, so older saved states start in Heat.
-        legacy = "resume_target" not in room_saved
+        # now Off holds the minimum, so older saved states start in Heat. Those had
+        # neither "resume_target" (0.3 to 0.8) nor "format" (0.9 on).
+        legacy = "resume_target" not in room_saved and "format" not in room_saved
         room.hvac_on = True if legacy else bool(room_saved.get("hvac_on", True))
-        room.resume_target = room_saved.get("resume_target")
         room.control_stopped = room_saved.get("control_stopped")
+        room.restore_pi(room_saved.get("pi_integral"))
         room.learn_since = float(room_saved.get("learn_since", 0.0))
         room.suggested_at = room_saved.get("suggested_at")
         if (entries := room_saved.get("schedule")) is not None:
@@ -137,31 +144,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             room.override_target = room_saved.get("override_target")
         data.rooms[subentry.subentry_id] = room
 
-    # A snapshot left behind means Home Assistant stopped mid-séance. Hand the
-    # room back rather than resume experiments nobody is watching.
-    # At startup the TRV is often still offline (ZHA starts later), so a restore
-    # that can't land yet is retried every minute until it does.
+    # Still holding a TRV means Home Assistant stopped without letting go of it (the
+    # shutdown hand-back didn't land in time). Let go first: the valve is never held
+    # across a restart. At startup the TRV is often still offline (ZHA starts later),
+    # so a hand-back that can't land yet is retried every minute until it does.
     for room in data.rooms.values():
-        if room.snapshot is not None:
+        if room.owner is not None:
             owner = room.owner
-            _LOGGER.warning("%s: %s was interrupted, restoring the TRV", room.name, owner)
+            _LOGGER.warning("%s: %s was interrupted, letting go of the TRV", room.name, owner)
             room.restore_pending = True
-            restored = await room.async_restore()
+            released = await room.async_release()
             if owner == "seance":
                 room.notify(
                     "Séance interrupted: Home Assistant restarted while it was running. "
-                    + (
-                        "The room is handed back."
-                        if restored
-                        else "The TRV isn't online yet; Thermomancer puts it back as soon as it is."
-                    )
+                    + room._handback_text(released)
                     + (
                         " The séance resumes by itself."
                         if room.seance_resume
                         else " Start a new séance when you like."
                     )
                 )
-    # Heating control picks up again with a fresh snapshot.
+    # Heating control picks up again.
     for room in data.rooms.values():
         await room.async_resume_after_start()
 
@@ -301,15 +304,17 @@ def _state(data: ThermomancerData) -> dict:
     """Everything per room that must survive a restart."""
     return {
         room_id: {
-            "snapshot": room.snapshot,
+            "format": 2,
+            "held_by": room.owner,
+            "trv_own": room.trv_own,
             "back_by": room.back_by.isoformat() if room.back_by else None,
             "seance_start": room.seance_start.isoformat() if room.seance_start else None,
             "seance_planned": room.seance_planned,
             "seance_resume": room.seance_resume,
             "shadow": room.shadow.as_dict(),
             "hvac_on": room.hvac_on,
-            "resume_target": room.resume_target,
             "control_stopped": room.control_stopped,
+            "pi_integral": room.pi_integral,
             "learn_since": room.learn_since,
             "suggested_at": room.suggested_at,
             "schedule": [e.as_dict() for e in room.schedule.entries],
@@ -353,14 +358,9 @@ async def _async_reload(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> 
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> bool:
-    """Unload, handing back any room in a séance."""
+    """Unload: every room lets go of its TRV, and nothing takes it again."""
     data = entry.runtime_data
-    for room in data.rooms.values():
-        if room.seance_active:
-            await room.async_stop_seance("Thermomancer was reloaded or stopped", resume=True)
-        elif room.control_active:
-            # Give the valve back but remember hvac_on, so control resumes after a reload.
-            await room.async_restore()
+    await asyncio.gather(*(room.async_unload() for room in data.rooms.values()))
     async_remove_frontend(hass)
     for room in data.rooms.values():
         room.clear_issues()
@@ -379,8 +379,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
     """Thermomancer is being deleted: remove everything it stored.
 
     That is the observation database (every recorded minute, so every learned model)
-    and the saved state (snapshots, shadow scores, targets). Called after unloading,
-    which already put every TRV back and closed the database.
+    and the saved state (shadow scores, targets, the TRVs' own settings). Called after
+    unloading, which already let go of every TRV and closed the database.
     """
     await Store(hass, STATE_VERSION, f"{DOMAIN}.{entry.entry_id}.state").async_remove()
     directory = Path(hass.config.path(STORAGE_DIR))

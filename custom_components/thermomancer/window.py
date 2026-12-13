@@ -32,6 +32,11 @@ class WindowDetector:
         """True while a sudden drop is being treated as an open window."""
         return self.opened_at is not None
 
+    def reset(self) -> None:
+        """Forget everything: no window open, no history to compare with."""
+        self.history.clear()
+        self.opened_at = self.lowest = None
+
     def update(self, ts: float, temperature: float | None) -> bool:
         """Add a reading and return whether a window seems open now."""
         if temperature is None:
