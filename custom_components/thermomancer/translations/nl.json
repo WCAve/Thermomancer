@@ -6,20 +6,24 @@
         "description": "Stel Thermomancer in, de zelflerende thermostaat. Na de installatie voeg je kamers toe.",
         "data": {
           "outdoor_sensor": "Buitentemperatuursensor",
-          "keep_days": "Metingen bewaren"
+          "keep_days": "Metingen bewaren",
+          "supply_sensor": "Aanvoerwatertemperatuur (leidingvoeler)"
         },
         "data_description": {
-          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten (seancemetingen na een jaar) en hierna verwijderd. Het model leest alleen de laatste 60 dagen."
+          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten (seancemetingen na een jaar) en hierna verwijderd. Het model leest alleen de laatste 60 dagen.",
+          "supply_sensor": "Optioneel. Een temperatuurvoeler op de inkomende warmwaterleiding van een radiator. Daarmee weet het model hoe warm het water van het gebouw is, in plaats van dat af te leiden uit de buitentemperatuur en het tijdstip. Eén voeler voor het hele huis is genoeg."
         }
       },
       "reconfigure": {
         "title": "Thermomancer-instellingen",
         "data": {
           "outdoor_sensor": "Buitentemperatuursensor",
-          "keep_days": "Metingen bewaren"
+          "keep_days": "Metingen bewaren",
+          "supply_sensor": "Aanvoerwatertemperatuur (leidingvoeler)"
         },
         "data_description": {
-          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten (seancemetingen na een jaar) en hierna verwijderd. Het model leest alleen de laatste 60 dagen."
+          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten (seancemetingen na een jaar) en hierna verwijderd. Het model leest alleen de laatste 60 dagen.",
+          "supply_sensor": "Optioneel. Een temperatuurvoeler op de inkomende warmwaterleiding van een radiator. Daarmee weet het model hoe warm het water van het gebouw is, in plaats van dat af te leiden uit de buitentemperatuur en het tijdstip. Eén voeler voor het hele huis is genoeg."
         }
       }
     },
@@ -57,7 +61,9 @@
             "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen",
             "comfort_temperature": "Comforttemperatuur",
             "eco_temperature": "Ecotemperatuur",
-            "learn_only": "Alleen leren"
+            "learn_only": "Alleen leren",
+            "inside_doors": "Sensoren binnendeuren",
+            "humidity_sensor": "Vochtigheidssensor (voor douchen)"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
@@ -70,7 +76,9 @@
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
             "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
-            "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet."
+            "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
+            "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; het model leert hoeveel warmte die kost.",
+            "humidity_sensor": "In een badkamer: een plotselinge stijging van de luchtvochtigheid betekent dat er gedoucht wordt, wat het model als warmtebron meetelt."
           }
         },
         "reconfigure": {
@@ -95,7 +103,9 @@
             "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen",
             "comfort_temperature": "Comforttemperatuur",
             "eco_temperature": "Ecotemperatuur",
-            "learn_only": "Alleen leren"
+            "learn_only": "Alleen leren",
+            "inside_doors": "Sensoren binnendeuren",
+            "humidity_sensor": "Vochtigheidssensor (voor douchen)"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
@@ -108,7 +118,9 @@
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "eco_temperature": "Gebruikt 's nachts en wanneer het schema eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
             "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
-            "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet."
+            "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
+            "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; het model leert hoeveel warmte die kost.",
+            "humidity_sensor": "In een badkamer: een plotselinge stijging van de luchtvochtigheid betekent dat er gedoucht wordt, wat het model als warmtebron meetelt."
           }
         }
       },

@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import DB_FILENAME, DOMAIN, STORAGE_DIR
 from .controller import targets
 from .coverage import REGIMES
-from .history import aggregate, airco_runs, bucket_seconds, gaps, segments, to_csv
+from .history import aggregate, airco_runs, bucket_seconds, flag_runs, gaps, segments, to_csv
 from .model import confidence_parts
 from .room import Room
 
@@ -84,6 +84,10 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "window_open": r.window_open,
             "window_detected": r.window_detected,
             "room_stale": r.room_stale,
+            "door_open": r.door_open,
+            "shower": r.shower,
+            "humidity": r.humidity,
+            "supply": r.t_supply,
             "airco": None
             if room.airco is None
             else {
@@ -246,6 +250,8 @@ async def ws_history(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
             "series": aggregate(rows, bucket),
             "segments": segments(rows),
             "airco": airco_runs(rows),
+            "doors": flag_runs(rows, "door_open", "door"),
+            "showers": flag_runs(rows, "shower", "shower"),
             "gaps": gaps(rows, start, end),
             "shadow": [
                 {"t": ts, "hours": h // 12, "predicted": p, "actual": a}

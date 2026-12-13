@@ -22,9 +22,12 @@ const AIRCO_COLORS = {
   heat: "rgba(219, 68, 55, 0.14)",
   cool: "rgba(3, 155, 229, 0.16)",
   defrost: "rgba(0, 188, 212, 0.28)",
+  door: "rgba(121, 85, 72, 0.14)",
+  shower: "rgba(0, 150, 136, 0.22)",
 };
 
-// Shaded time ranges for the air conditioner heating, cooling or defrosting.
+// Shaded time ranges for the air conditioner heating, cooling or defrosting, and for
+// inside doors open and showers (any runs of {start, end, kind}).
 export function aircoBands(runs) {
   return (runs || []).map((g) => ({ start: g.start, end: g.end + 60, color: AIRCO_COLORS[g.kind] }));
 }

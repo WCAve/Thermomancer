@@ -13,6 +13,7 @@ SUBENTRY_ROOM: Final = "room"
 # Hub options
 CONF_OUTDOOR_SENSOR: Final = "outdoor_sensor"
 CONF_KEEP_DAYS: Final = "keep_days"
+CONF_SUPPLY_SENSOR: Final = "supply_sensor"
 
 # Room options
 CONF_NAME: Final = "name"
@@ -26,6 +27,8 @@ CONF_AIRCO_FREQUENCY: Final = "airco_frequency"
 CONF_AIRCO_POWER: Final = "airco_power"
 CONF_AIRCO_DEFROST: Final = "airco_defrost"
 CONF_WINDOW_SENSORS: Final = "window_sensors"
+CONF_INSIDE_DOORS: Final = "inside_doors"
+CONF_HUMIDITY_SENSOR: Final = "humidity_sensor"
 CONF_COMFORT_MIN: Final = "comfort_min"
 CONF_COMFORT_MAX: Final = "comfort_max"
 CONF_RETURN_TEMPERATURE: Final = "return_temperature"

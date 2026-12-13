@@ -25,12 +25,15 @@ from .const import (
     CONF_COMFORT_TEMPERATURE,
     CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
+    CONF_HUMIDITY_SENSOR,
+    CONF_INSIDE_DOORS,
     CONF_KEEP_DAYS,
     CONF_LEARN_ONLY,
     CONF_NAME,
     CONF_OUTDOOR_SENSOR,
     CONF_RECOVERY_LEAD,
     CONF_RETURN_TEMPERATURE,
+    CONF_SUPPLY_SENSOR,
     CONF_TEMPERATURE_SENSOR,
     CONF_TRV,
     CONF_VALVE_CLOSING,
@@ -63,6 +66,9 @@ def _hub_schema(defaults: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
             key: selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+            ),
+            _opt(CONF_SUPPLY_SENSOR, defaults): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
             ),
             vol.Required(CONF_KEEP_DAYS, default=keep): selector.SelectSelector(
@@ -130,6 +136,12 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
             ),
             _opt(CONF_WINDOW_SENSORS, d): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
+            ),
+            _opt(CONF_INSIDE_DOORS, d): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="binary_sensor", multiple=True)
+            ),
+            _opt(CONF_HUMIDITY_SENSOR, d): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="sensor", device_class="humidity")
             ),
             vol.Required(
                 CONF_WINDOW_DETECTION, default=d.get(CONF_WINDOW_DETECTION, True)

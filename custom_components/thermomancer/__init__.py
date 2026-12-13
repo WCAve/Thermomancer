@@ -29,6 +29,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_KEEP_DAYS,
     CONF_OUTDOOR_SENSOR,
+    CONF_SUPPLY_SENSOR,
     DB_FILENAME,
     DEFAULT_KEEP_DAYS,
     DOMAIN,
@@ -101,6 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     saved = await state_store.async_load() or {}
 
     outdoor = entry.data.get(CONF_OUTDOOR_SENSOR)
+    supply = entry.data.get(CONF_SUPPLY_SENSOR)
 
     @callback
     def save_state() -> None:
@@ -109,7 +111,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     for subentry in entry.subentries.values():
         if subentry.subentry_type != SUBENTRY_ROOM:
             continue
-        room = Room(hass, subentry, outdoor, data.pending.append, save_state)
+        room = Room(hass, subentry, outdoor, data.pending.append, save_state, supply)
         room_saved = saved.get(subentry.subentry_id, {})
         room.held_by = room_saved.get("held_by")
         room.trv_own = room_saved.get("trv_own")
@@ -218,8 +220,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             now = time.time()
             since = max(now - LEARN_WINDOW.total_seconds(), room.learn_since)
 
+            tz = dt_util.get_default_time_zone()
+
             def work() -> ModelFit:
-                return fit_room(db.fetch(room.id, since), now=now)
+                return fit_room(db.fetch(room.id, since), now=now, tz=tz)
 
             try:
                 fit = await hass.async_add_executor_job(work)

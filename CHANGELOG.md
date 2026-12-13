@@ -6,6 +6,29 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+### Added
+
+- **Inside doors.** A new room option, *Inside door sensors*, for doors to other rooms. An
+  open inside door never stops heating; the model learns how much heat it costs, kept
+  when it predicts better. Door-open times are shaded on the charts.
+- **Showers.** A new room option, *Humidity sensor*. A sudden rise of at least 8% within 5
+  minutes, to 12% above the hour before, counts as a shower, which the model can learn
+  as a heat source. Showers are shaded on the charts.
+- **The building's night setback.** The model tries whether the water is cooler at night
+  (a few windows from 22:00 to 07:00) and keeps it when it predicts better.
+- **Supply-pipe probe.** A new hub option, *Supply water temperature*. With a probe on a
+  radiator's incoming pipe, the radiator's heat follows the real water temperature,
+  replacing the outdoor and night guesses once it validates.
+- The panel's model sheet shows what became of each of these, and the new coefficients.
+
+### Changed
+
+- Open-window detection also pauses while a shower runs and for 15 minutes after an
+  inside door opens.
+- CSV exports include door, shower, humidity and supply-water columns when a room has them.
+
 ## [0.9.1] - 2026-12-13
 
 ### Added

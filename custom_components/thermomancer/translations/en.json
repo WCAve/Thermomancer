@@ -6,20 +6,24 @@
         "description": "Set up Thermomancer, the self-learning thermostat. Add rooms after setup.",
         "data": {
           "outdoor_sensor": "Outdoor temperature sensor",
-          "keep_days": "Keep recordings for"
+          "keep_days": "Keep recordings for",
+          "supply_sensor": "Supply water temperature (pipe probe)"
         },
         "data_description": {
-          "keep_days": "Recordings older than three months are merged into one row per 5 minutes (séance recordings after a year) and deleted after this. The model only reads the last 60 days."
+          "keep_days": "Recordings older than three months are merged into one row per 5 minutes (séance recordings after a year) and deleted after this. The model only reads the last 60 days.",
+          "supply_sensor": "Optional. A temperature probe on a radiator's incoming hot-water pipe. It tells the model how hot the building's water is, which is used instead of guessing it from the outdoor temperature and the time of day. One probe for the whole home is enough."
         }
       },
       "reconfigure": {
         "title": "Thermomancer settings",
         "data": {
           "outdoor_sensor": "Outdoor temperature sensor",
-          "keep_days": "Keep recordings for"
+          "keep_days": "Keep recordings for",
+          "supply_sensor": "Supply water temperature (pipe probe)"
         },
         "data_description": {
-          "keep_days": "Recordings older than three months are merged into one row per 5 minutes (séance recordings after a year) and deleted after this. The model only reads the last 60 days."
+          "keep_days": "Recordings older than three months are merged into one row per 5 minutes (séance recordings after a year) and deleted after this. The model only reads the last 60 days.",
+          "supply_sensor": "Optional. A temperature probe on a radiator's incoming hot-water pipe. It tells the model how hot the building's water is, which is used instead of guessing it from the outdoor temperature and the time of day. One probe for the whole home is enough."
         }
       }
     },
@@ -57,7 +61,9 @@
             "recovery_lead_minutes": "Start reheating this long before you're back",
             "comfort_temperature": "Comfort temperature",
             "eco_temperature": "Eco temperature",
-            "learn_only": "Learn only"
+            "learn_only": "Learn only",
+            "inside_doors": "Inside door sensors",
+            "humidity_sensor": "Humidity sensor (for showers)"
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
@@ -70,7 +76,9 @@
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
             "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
-            "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off."
+            "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
+            "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; the model learns how much heat it costs.",
+            "humidity_sensor": "In a bathroom: a sudden rise in humidity means a shower is running, which the model counts as a heat source."
           }
         },
         "reconfigure": {
@@ -95,7 +103,9 @@
             "recovery_lead_minutes": "Start reheating this long before you're back",
             "comfort_temperature": "Comfort temperature",
             "eco_temperature": "Eco temperature",
-            "learn_only": "Learn only"
+            "learn_only": "Learn only",
+            "inside_doors": "Inside door sensors",
+            "humidity_sensor": "Humidity sensor (for showers)"
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
@@ -108,7 +118,9 @@
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
             "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
-            "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off."
+            "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
+            "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; the model learns how much heat it costs.",
+            "humidity_sensor": "In a bathroom: a sudden rise in humidity means a shower is running, which the model counts as a heat source."
           }
         }
       },
