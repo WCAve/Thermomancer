@@ -36,6 +36,11 @@ GATE_MIN_SCORED_3H = 1000
 BUFFER_STEPS = H3 + 1
 # Minutes needed in a step before it counts.
 MIN_MINUTES = 3
+# The planner's correction: the average 1-hour replay error over this many seconds, from
+# at least CORRECTION_MIN_SCORES replays, never more than CORRECTION_MAX °C per hour.
+CORRECTION_WINDOW = 2 * 3600
+CORRECTION_MIN_SCORES = 6
+CORRECTION_MAX = 1.0
 
 
 @dataclass
@@ -218,6 +223,21 @@ class ShadowScorer:
     def reset(self) -> None:
         """Forget all scores, for example after the model was reset."""
         self.errors.clear()
+
+    def correction(self, now: float) -> float | None:
+        """How much faster (+) or slower (-) the room really warmed than the model said.
+
+        In °C per hour: the average error of the 1-hour replays of the last two hours.
+        A model that is a little off (it thinks 20 % holds the target when the room needs
+        30 %) is off the same way hour after hour; adding this to its forecasts lets the
+        planner still reach the target. None until there are enough replays.
+        """
+        recent = [e for e in self.errors if e[1] == H1 and e[0] >= now - CORRECTION_WINDOW]
+        if len(recent) < CORRECTION_MIN_SCORES:
+            return None
+        # A 1-hour replay's error is the rate it was off by, in °C per hour.
+        mean = sum(actual - predicted for _, _, predicted, actual, _ in recent) / len(recent)
+        return min(CORRECTION_MAX, max(-CORRECTION_MAX, mean))
 
     def stats(self, since: float | None = None) -> ShadowStats:
         """Scores over the last 7 days, or only those from `since` on."""

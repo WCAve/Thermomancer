@@ -98,3 +98,44 @@ async def test_window_detection_pauses_while_the_airco_runs(hass: HomeAssistant,
         await tick(hass, freezer)
     assert not room.readings.window_detected
     assert not room.readings.window_open
+
+
+async def test_a_target_out_of_reach_is_reported(hass: HomeAssistant, freezer) -> None:
+    """Three hours with the valve fully open and the room still short: a Repairs issue."""
+    from homeassistant.helpers import issue_registry as ir
+
+    _, room_id, home = await setup(hass, learn_only=False)
+    await _set_target(hass, 24.0)
+    issue_id = f"target_out_of_reach_{room_id}"
+    for minute in range(185):
+        hass.states.async_set("sensor.room_temp", "20.0", force_update=True)
+        await tick(hass, freezer)
+        if minute == 170:
+            assert ir.async_get(hass).async_get_issue("thermomancer", issue_id) is None
+    assert home.valve() == 100
+    issue = ir.async_get(hass).async_get_issue("thermomancer", issue_id)
+    assert issue is not None
+    assert issue.translation_placeholders["target"] == "24"
+    assert f"thermomancer_{room_id}_reach" in hass.data["persistent_notification"]
+    # The room gets there: the issue clears.
+    hass.states.async_set("sensor.room_temp", "23.9")
+    await tick(hass, freezer)
+    assert ir.async_get(hass).async_get_issue("thermomancer", issue_id) is None
+
+
+async def test_the_correction_waits_for_a_steady_target(hass: HomeAssistant, freezer) -> None:
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    entry, room_id, _ = await setup(hass, learn_only=False)
+    room = entry.runtime_data.rooms[room_id]
+    now = dt_util.now()
+    for k in range(24):
+        room.shadow.errors.append((now.timestamp() - 300 * k, 12, 21.0, 20.8, 21.0))
+    assert room._correction(now) is None  # the target was only just seen
+    later = now + timedelta(hours=2, minutes=1)
+    for k in range(24):
+        room.shadow.errors.append((later.timestamp() - 300 * k, 12, 21.0, 20.8, 21.0))
+    if room.target_at(later) == room.target_at(now):
+        assert room._correction(later) == pytest.approx(-0.2)

@@ -535,6 +535,9 @@ class ThermomancerPanel extends HTMLElement {
       ${svg || `<p class="empty">No plan: ${c.active ? "the PI fallback is in charge (model confidence below 60%)" : "Thermomancer isn't heating the room"}.</p>`}
       ${table([
         ["Controller", esc(c.controller || "–")],
+        ...(c.controller === "planner"
+          ? [["Model correction", c.model_correction != null ? `${c.model_correction > 0 ? "+" : ""}${fmt(c.model_correction, 2, " °C/h")} <small>how far the model has been off over the last 2 hours; the planner adds it</small>` : "<small>not yet: needs an hour of replays</small>"]]
+          : []),
         ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],
         ["Next change", ago(c.next_change)],
         ...sched,

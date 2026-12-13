@@ -306,6 +306,10 @@
     "airco_defrost_stuck": {
       "title": "{room}: air conditioner defrost sensor stuck",
       "description": "The defrost sensor of the air conditioner for {room} has been on for {minutes} minutes. Defrost steps are left out of learning, so a stuck sensor throws away the air conditioner's data. Check the sensor. This issue clears by itself."
+    },
+    "target_out_of_reach": {
+      "title": "{room} can't reach its target",
+      "description": "For {hours} hours, Thermomancer has had the valve of {room} fully open, and the room is still at {temperature} °C instead of {target} °C. The radiator can't deliver more: the building's water may not be hot enough, the valve may be stuck, or the radiator may be too small for this target. Thermomancer keeps heating. This issue clears by itself once the room gets there or the target is lowered."
     }
   },
   "selector": {

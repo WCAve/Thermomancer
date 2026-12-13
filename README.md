@@ -108,7 +108,7 @@ data:
     - {time: "22:30", preset: eco}
 ```
 
-Thermomancer heats every room by default. It controls the valve from your room sensor right away with a PI controller (which eases off when other heat sources are on). The PI controller remembers what the room needs to hold its temperature, across restarts and séances, and sits out while a safety rule holds the valve, so it doesn't overshoot after a window closes. Once the room's model has passed a week of shadow mode (see **Shadow error**) and its confidence is at least 60%, the predictive planner takes over: it plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting.
+Thermomancer heats every room by default. It controls the valve from your room sensor right away with a PI controller (which eases off when other heat sources are on). The PI controller remembers what the room needs to hold its temperature, across restarts and séances, and sits out while a safety rule holds the valve, so it doesn't overshoot after a window closes. Once the room's model has passed a week of shadow mode (see **Shadow error**) and its confidence is at least 60%, the predictive planner takes over: it plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting. A model is never exactly right, so the planner keeps track of how far the room has been from the model's 1-hour predictions over the last 2 hours and adds that to its plan once the target has stayed the same for 2 hours. A model that thinks 20% holds 22 °C when the room really needs 30% would otherwise leave the room settled just short of its target (the panel shows this *model correction* under Controller internals).
 
 ### How Thermomancer holds a TRV
 
@@ -142,6 +142,7 @@ If a room changes for good (a new radiator, insulation, a different use), call `
 
 Thermomancer raises an issue under **Settings → System → Repairs**, which clears by itself once the problem is gone, when:
 
+- a room can't reach its target: heating control has had the valve fully open for 3 hours and the room is still more than 0.3 °C below the target. The radiator can't deliver more (water not hot enough, a stuck valve, a radiator too small for the target). You also get a notification; Thermomancer keeps heating;
 - a room's model has drifted: the last day's 3-hour predictions are off by more than twice what the model managed when it was validated (at least 0.4 °C). You also get a notification. Thermomancer doesn't change anything by itself: the issue's **Fix** button lets you switch the room back to the PI controller (while the predictive planner is in charge; the planner returns after a new week of good predictions, and the model keeps learning meanwhile) or reset the model. A séance helps it relearn faster;
 - a room temperature sensor hasn't reported for an hour;
 - a TRV or its valve entity has been unavailable for 30 minutes;

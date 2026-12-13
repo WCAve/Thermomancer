@@ -306,6 +306,10 @@
     "airco_defrost_stuck": {
       "title": "{room}: ontdooisensor van de airco blijft aan",
       "description": "De ontdooisensor van de airco van {room} staat al {minutes} minuten aan. Ontdooistappen tellen niet mee bij het leren, dus een vastzittende sensor gooit de gegevens van de airco weg. Controleer de sensor. Deze melding verdwijnt vanzelf."
+    },
+    "target_out_of_reach": {
+      "title": "{room} haalt de doeltemperatuur niet",
+      "description": "Thermomancer heeft de klep van {room} al {hours} uur helemaal open, en de kamer is nog steeds {temperature} °C in plaats van {target} °C. De radiator kan niet meer leveren: het water van het gebouw is misschien niet warm genoeg, de klep zit misschien vast, of de radiator is te klein voor dit doel. Thermomancer blijft verwarmen. Deze melding verdwijnt vanzelf zodra de kamer op temperatuur is of het doel lager wordt gezet."
     }
   },
   "selector": {

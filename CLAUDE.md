@@ -60,7 +60,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `history.py`: downsampling, segments and gaps for charts, CSV export, pure Python, unit-tested
   - `websocket_api.py`: `thermomancer/rooms`, `thermomancer/history`, `thermomancer/export` for the frontend
   - `frontend/`: card, panel and shared chart code (plain JS modules, no build step), registered by `frontend/__init__.py`
-  - `health.py`: rules for Repairs issues (drift, stale sensor, unavailable TRV, failing valve writes, TRV offset or external sensor, TRV reading near the backstop), pure Python, unit-tested
+  - `health.py`: rules for Repairs issues (drift, stale sensor, unavailable TRV, failing valve writes, TRV offset or external sensor, TRV reading near the backstop, target out of reach), pure Python, unit-tested
   - `repairs.py`: fix flows for drift (back to PI, or reset the model) and TRV settings (offset to 0, external sensor off); never acts without the user
   - `diagnostics.py`: the diagnostics download
   - `airco.py`: reads an air conditioner (heating, cooling or idle; the compressor decides), pure Python, unit-tested

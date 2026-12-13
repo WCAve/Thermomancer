@@ -120,6 +120,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "controller": room.controller_kind,
             "valve": room.last_written,
             "safety_rule": room.safety_rule,
+            "model_correction": _round(room.model_correction),
             "target": room.current_target,
             "preset": room.current_preset,
             "presets": room.presets,
