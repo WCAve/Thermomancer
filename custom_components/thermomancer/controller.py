@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Any
 
-from .model import DT_HOURS, STEP_SECONDS, ModelFit
+from .model import DOOR_HOLD_STEPS, DT_HOURS, SHOWER_HOLD_STEPS, STEP_SECONDS, ModelFit
 
 PRESET_COMFORT = "comfort"
 PRESET_ECO = "eco"
@@ -135,6 +135,12 @@ class PlanInput:
     # °C per hour to add to the model's room temperature: how far reality has lately
     # been from the model's predictions (see ShadowScorer.correction).
     correction: float = 0.0
+    # The local hour of each step ahead (night setback), an inside door open and a
+    # shower running now (held for a while, see model), and the supply-pipe probe.
+    hours: Sequence[float] = ()
+    door: float = 0.0
+    shower: float = 0.0
+    t_supply: float | None = None
 
 
 @dataclass(frozen=True)
@@ -160,7 +166,17 @@ def _rollout(fit: ModelFit, inp: PlanInput, blocks: Sequence[float]) -> tuple[fl
         cost += W_MOVE * abs(u - prev) * 100 if b else 0.0
         prev = u
         for k in range(b * BLOCK_STEPS, (b + 1) * BLOCK_STEPS):
-            t_room, t_rad = fit.step(t_room, t_rad, u, inp.t_out, inp.p_kw)
+            t_room, t_rad = fit.step(
+                t_room,
+                t_rad,
+                u,
+                inp.t_out,
+                inp.p_kw,
+                hour=inp.hours[k] if k < len(inp.hours) else None,
+                door=inp.door if k < DOOR_HOLD_STEPS else 0.0,
+                shower=inp.shower if k < SHOWER_HOLD_STEPS else 0.0,
+                t_supply=inp.t_supply,
+            )
             t_room += inp.correction * DT_HOURS
             if not math.isfinite(t_room):
                 return math.inf, temps
@@ -279,6 +295,11 @@ def forecast_pi(
     p_kw: float,
     goals: Sequence[float],
     correction: float = 0.0,
+    *,
+    hours: Sequence[float] = (),
+    door: float = 0.0,
+    shower: float = 0.0,
+    t_supply: float | None = None,
 ) -> list[float]:
     """Room temperature per step ahead with the PI controller doing what it will do.
 
@@ -287,9 +308,19 @@ def forecast_pi(
     """
     pi = replace(pi)
     out = []
-    for target in goals:
+    for k, target in enumerate(goals):
         u = pi.update(target, t_room, p_kw, STEP_SECONDS / 60) / 100
-        t_room, t_rad = fit.step(t_room, t_rad, u, t_out, p_kw)
+        t_room, t_rad = fit.step(
+            t_room,
+            t_rad,
+            u,
+            t_out,
+            p_kw,
+            hour=hours[k] if k < len(hours) else None,
+            door=door if k < DOOR_HOLD_STEPS else 0.0,
+            shower=shower if k < SHOWER_HOLD_STEPS else 0.0,
+            t_supply=t_supply,
+        )
         t_room += correction * DT_HOURS
         if not math.isfinite(t_room):
             break

@@ -65,6 +65,11 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `diagnostics.py`: the diagnostics download
   - `airco.py`: reads an air conditioner (heating, cooling or idle; the compressor decides), pure Python, unit-tested
   - `coverage.py`: hours of data per valve regime and the séance suggestion, pure Python, unit-tested
+  - `shower.py`: shower detection from a bathroom's humidity, pure Python, unit-tested
+- Optional model inputs (inside doors, showers, night setback, supply-pipe probe, the airco) are
+  candidates: a term is kept only when blocked cross-validation beats the model without it,
+  and its status (`*_status` on ModelFit) says what happened. Inside doors never stop
+  heating; window sensors do.
 - `tests/`: pytest with `pytest-homeassistant-custom-component`. The room fixture defaults
   to Learn only; anything about holding, handing over or letting go of the TRV must also be
   tested with `learn_only=False`, the way the rooms really run.

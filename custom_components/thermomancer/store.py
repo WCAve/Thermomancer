@@ -24,17 +24,22 @@ _LOGGER = logging.getLogger(__name__)
 
 STEP = 300  # seconds in a merged row
 
-AIRCO_COLUMNS = (
+# Columns added after the first release; older databases get them on opening.
+ADDED_COLUMNS = (
     ("airco_dir", "REAL"),
     ("airco_power", "REAL"),
     ("airco_hz", "REAL"),
     ("airco_defrost", "INTEGER"),
+    ("door_open", "INTEGER"),
+    ("shower", "INTEGER"),
+    ("humidity", "REAL"),
+    ("t_supply", "REAL"),
 )
 COLUMNS = (
     "room_id, ts, t_room, t_radiator, t_outdoor, valve, heat_power, window_open, mode, "
-    "airco_dir, airco_power, airco_hz, airco_defrost"
+    "airco_dir, airco_power, airco_hz, airco_defrost, door_open, shower, humidity, t_supply"
 )
-PLACEHOLDERS = ", ".join("?" * 13)
+PLACEHOLDERS = ", ".join("?" * 17)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples (
@@ -51,6 +56,10 @@ CREATE TABLE IF NOT EXISTS samples (
     airco_power REAL,
     airco_hz REAL,
     airco_defrost INTEGER,
+    door_open INTEGER,
+    shower INTEGER,
+    humidity REAL,
+    t_supply REAL,
     PRIMARY KEY (room_id, ts)
 );
 CREATE TABLE IF NOT EXISTS meta (
@@ -88,6 +97,16 @@ class Sample:
     airco_power: float | None = None
     airco_hz: float | None = None
     airco_defrost: bool = False
+    # Inside doors open, a shower running (None when the room has none), the humidity,
+    # and the supply-pipe probe's water temperature.
+    door_open: bool | None = None
+    shower: bool | None = None
+    humidity: float | None = None
+    t_supply: float | None = None
+
+
+def _bit(value: bool | None) -> int | None:
+    return None if value is None else int(value)
 
 
 class ObservationStore:
@@ -140,9 +159,9 @@ class ObservationStore:
         if (result := conn.execute("PRAGMA quick_check").fetchone()[0]) != "ok":
             raise sqlite3.DatabaseError(f"quick_check: {result}")
         conn.executescript(SCHEMA)
-        # Databases from before the airco columns existed get them added.
+        # Databases from before a column existed get it added.
         have = {row[1] for row in conn.execute("PRAGMA table_info(samples)")}
-        for column, kind in AIRCO_COLUMNS:
+        for column, kind in ADDED_COLUMNS:
             if column not in have:
                 conn.execute(f"ALTER TABLE samples ADD COLUMN {column} {kind}")
         conn.commit()
@@ -168,6 +187,10 @@ class ObservationStore:
                 s.airco_power,
                 s.airco_hz,
                 None if s.airco_dir is None else int(s.airco_defrost),
+                _bit(s.door_open),
+                _bit(s.shower),
+                s.humidity,
+                s.t_supply,
             )
             for s in samples
         ]
@@ -203,8 +226,8 @@ class ObservationStore:
                 return []
             cur = self._conn.execute(
                 "SELECT ts, t_room, t_radiator, t_outdoor, valve, heat_power, window_open, mode, "
-                "airco_dir, airco_power, airco_hz, airco_defrost "
-                "FROM samples WHERE room_id = ? AND ts >= ? ORDER BY ts",
+                "airco_dir, airco_power, airco_hz, airco_defrost, door_open, shower, humidity, "
+                "t_supply FROM samples WHERE room_id = ? AND ts >= ? ORDER BY ts",
                 (room_id, since),
             )
             return [
@@ -221,6 +244,10 @@ class ObservationStore:
                     air_power,
                     air_hz,
                     bool(defrost),
+                    None if door is None else bool(door),
+                    None if shower is None else bool(shower),
+                    humidity,
+                    t_supply,
                 )
                 for (
                     ts,
@@ -235,6 +262,10 @@ class ObservationStore:
                     air_power,
                     air_hz,
                     defrost,
+                    door,
+                    shower,
+                    humidity,
+                    t_supply,
                 ) in cur.fetchall()
             ]
 
@@ -285,8 +316,9 @@ class ObservationStore:
         assert self._conn is not None
         cur = self._conn.execute(
             "SELECT room_id, ts, t_room, t_radiator, t_outdoor, valve, heat_power, "
-            "window_open, mode, airco_dir, airco_power, airco_hz, airco_defrost "
-            "FROM samples WHERE ts >= ? AND ts < ? ORDER BY room_id, ts",
+            "window_open, mode, airco_dir, airco_power, airco_hz, airco_defrost, door_open, "
+            "shower, humidity, t_supply FROM samples WHERE ts >= ? AND ts < ? "
+            "ORDER BY room_id, ts",
             (start, end),
         )
         groups: dict[tuple[str, int], list[tuple]] = {}
@@ -308,6 +340,11 @@ class ObservationStore:
                 rows[0][8] if len({r[8] for r in rows}) == 1 else "mixed",
                 *(_mean([r[i] for r in rows]) for i in (9, 10, 11)),
                 None if all(r[12] is None for r in rows) else int(any(r[12] for r in rows)),
+                *(
+                    None if all(r[i] is None for r in rows) else int(any(r[i] for r in rows))
+                    for i in (13, 14)
+                ),
+                *(_mean([r[i] for r in rows]) for i in (15, 16)),
             )
             self._conn.execute(
                 "DELETE FROM samples WHERE room_id = ? AND ts >= ? AND ts < ?",

@@ -113,6 +113,8 @@ class ThermomancerCard extends HTMLElement {
     const bands = [
       ...hist.segments.map((g) => ({ start: g.start, end: g.end + 60, color: modeColor(g.mode) })),
       ...aircoBands(hist.airco),
+      ...aircoBands(hist.doors),
+      ...aircoBands(hist.showers),
     ];
     const forecast = room.shadow.forecast_1h != null
       ? { name: "Forecast", color: COLORS.predicted, t: [now, now + 3600, now + 10800], v: [r.room, room.shadow.forecast_1h, room.shadow.forecast_3h], dash: "4 3" }

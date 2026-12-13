@@ -48,6 +48,12 @@ const COEFFICIENTS = {
   f: ["Radiator → room loss", "per hour, how fast the radiator gives its heat away"],
   g: ["Radiator drift", "°C per hour"],
   h: ["Airco heating", "°C per hour per kW of electrical power"],
+  o: ["Inside door open", "°C per hour while an inside door is open (negative: heat lost)"],
+  s: ["Shower", "°C per hour while a shower runs"],
+  z: ["Night setback", "°C per hour less at full valve in the building's night hours"],
+  night_start: ["Night from", "local hour"],
+  night_end: ["Night until", "local hour"],
+  x: ["Water → radiator", "per hour, per °C the supply water is hotter than the radiator, at full valve"],
   k: ["Airco cooling", "°C per hour per kW of electrical power"],
 };
 
@@ -59,7 +65,8 @@ const AIRCO_STATUS = {
 };
 
 const SUPPLY_STATUS = {
-  none: "not enough difference in outdoor temperature yet",
+  none: "no data for it yet",
+  probe_used: "not needed: the supply-pipe probe measures it",
   waiting: "seen, not validated yet, so not used",
   rejected: "validated, but predicts no better than without it, so not used",
   used: "validated, and used in predictions",
@@ -374,6 +381,8 @@ class ThermomancerPanel extends HTMLElement {
       ...hist.segments.map((g) => ({ start: g.start, end: g.end + 60, color: modeColor(g.mode) })),
       ...hist.gaps.map((g) => ({ start: g.start, end: g.end, color: "rgba(219, 68, 55, 0.08)" })),
       ...aircoBands(hist.airco),
+      ...aircoBands(hist.doors),
+      ...aircoBands(hist.showers),
     ];
   }
 
@@ -448,6 +457,10 @@ class ThermomancerPanel extends HTMLElement {
       ["Status", `${esc(m.status)}${m.fitted_at ? `, fitted ${ago(new Date(m.fitted_at * 1000).toISOString())}` : ""}`],
       ["Refined on 3-hour forecasts", m.refined ? "yes" : "no <small>(the 5-minute fit validated better)</small>"],
       ["Outdoor-dependent water", SUPPLY_STATUS[m.supply_status] || esc(m.supply_status || "")],
+      ["Night setback", SUPPLY_STATUS[m.night_status] || esc(m.night_status || "")],
+      ["Supply-pipe probe", SUPPLY_STATUS[m.probe_status] || esc(m.probe_status || "")],
+      ["Inside doors", SUPPLY_STATUS[m.door_status] || esc(m.door_status || "")],
+      ["Showers", SUPPLY_STATUS[m.shower_status] || esc(m.shower_status || "")],
       ["Data", `${fmt(m.learning_hours, 1)} h with a known valve (${fmt(m.seance_hours, 1)} h séance, ${fmt(m.control_hours, 1)} h heating control), ${fmt(m.total_hours, 0)} h recorded`],
       ...(room.readings?.airco !== undefined && room.readings?.airco !== null
         ? [["Air conditioner", `${AIRCO_STATUS[m.airco_status] || esc(m.airco_status)}${m.airco_rmse_3h != null ? ` <small>(3 h error ${fmt(m.airco_rmse_3h, 2)} with it, ${fmt(m.airco_base_rmse_3h, 2)} without)</small>` : ""}`]]

@@ -88,6 +88,20 @@ def airco_runs(rows: Sequence[Row]) -> list[dict[str, Any]]:
     return out
 
 
+def flag_runs(rows: Sequence[Row], attr: str, kind: str) -> list[dict[str, Any]]:
+    """Runs of minutes where a flag (an inside door open, a shower) was on: {start, end, kind}."""
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if not getattr(row, attr):
+            continue
+        last = out[-1] if out else None
+        if last and row.ts - last["end"] <= GAP_SECONDS:
+            last["end"] = row.ts
+        else:
+            out.append({"start": row.ts, "end": row.ts, "kind": kind})
+    return out
+
+
 def gaps(rows: Sequence[Row], start: float, end: float) -> list[dict[str, float]]:
     """Stretches longer than 10 minutes with no row at all, or no room temperature."""
     out: list[dict[str, float]] = []
@@ -103,11 +117,25 @@ def gaps(rows: Sequence[Row], start: float, end: float) -> list[dict[str, float]
     return out
 
 
+# Optional CSV columns, written only when some row has a value for them.
+EXTRA_CSV = ("door_open", "shower", "humidity", "t_supply")
+
+
+def _csv(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return str(int(value))
+    return f"{value:g}"
+
+
 def to_csv(rows: Sequence[Row]) -> str:
-    """Raw minutes as CSV; the air conditioner's columns only when a row has one."""
+    """Raw minutes as CSV; optional columns (airco, doors, ...) only when a row has one."""
     airco = any(r.airco_dir is not None for r in rows)
+    extra = [name for name in EXTRA_CSV if any(getattr(r, name) is not None for r in rows)]
     head = "ts,t_room,t_radiator,t_outdoor,valve,heat_power,window_open,mode"
-    lines = [head + (",airco_dir,airco_power,airco_hz,airco_defrost" if airco else "")]
+    head += ",airco_dir,airco_power,airco_hz,airco_defrost" if airco else ""
+    lines = [head + "".join(f",{name}" for name in extra)]
     for r in rows:
         vals = [r.t_room, r.t_radiator, r.t_outdoor, r.valve, r.heat_power]
         # The timestamp in full: "%g" would turn it into 1.797e+09.
@@ -117,8 +145,9 @@ def to_csv(rows: Sequence[Row]) -> str:
             + f",{int(r.window_open)},{r.mode}"
         )
         if airco:
-            extra = [r.airco_dir, r.airco_power, r.airco_hz]
-            line += "," + ",".join("" if v is None else f"{v:g}" for v in extra)
+            air = [r.airco_dir, r.airco_power, r.airco_hz]
+            line += "," + ",".join("" if v is None else f"{v:g}" for v in air)
             line += f",{int(r.airco_defrost)}"
+        line += "".join(f",{_csv(getattr(r, name))}" for name in extra)
         lines.append(line)
     return "\n".join(lines) + "\n"

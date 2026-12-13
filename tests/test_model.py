@@ -35,6 +35,9 @@ def simulate(
     airco: bool = False,
     defrost_at: int | None = None,
     outdoor_swing: float = 3.0,
+    door: bool = False,
+    showers: bool = False,
+    probe: bool = False,
 ) -> list[Row]:
     """Minute rows from a known 2-node house, sun-free.
 
@@ -77,12 +80,25 @@ def simulate(
             + (true["b"] + loss) * (t_out - t_room)
             + true["c"] * p_kw
             + true["d"]
+            + true.get("o", 0.0) * (door and (m // 60) % 4 == 1)
+            + true.get("s", 0.0) * (showers and (m % 720) < 15)
         )
         # A real valve passes most water early (n > 1), and a building boiler sends
-        # hotter water when it's colder outside (w > 0).
-        supply = true["e"] + true.get("w", 0.0) * (15.0 - t_out)
+        # hotter water when it's colder outside (w > 0) and cooler at night (z > 0,
+        # 23:00 to 06:00 UTC). With a probe, the water temperature itself is known.
+        hour = ((start + 60 * m) // 3600) % 24
+        night = hour >= 23 or hour < 6
+        t_sup = 55.0 + 8.0 * math.sin(2 * math.pi * m / 1440) - (12.0 if night else 0.0)
         phi = 1.0 - (1.0 - u) ** true.get("n", 1.0)
-        d_rad = supply * phi - true["f"] * (t_rad - t_room) + true["g"]
+        if "x" in true:
+            gain = true["x"] * (t_sup - t_rad)
+        else:
+            gain = true["e"] + true.get("w", 0.0) * (15.0 - t_out)
+            gain -= true.get("z", 0.0) if night else 0.0
+        d_rad = gain * phi - true["f"] * (t_rad - t_room) + true["g"]
+        # An inside door open an hour in every four; two 15-minute showers a day.
+        door_open = door and (m // 60) % 4 == 1
+        shower = showers and (m % 720) < 15
         t_room += d_room / 60
         t_rad += d_rad / 60
         rows.append(
@@ -98,6 +114,9 @@ def simulate(
                 airco_dir=(1.0 if air_on else 0.0) if airco else None,
                 airco_power=(800.0 if air_on else 3.0) if airco else None,
                 airco_defrost=defrost_at is not None and defrost_at <= m < defrost_at + 5,
+                door_open=door_open if door else None,
+                shower=shower if showers else None,
+                t_supply=round(t_sup, 1) if probe else None,
             )
         )
     return rows
@@ -324,3 +343,52 @@ def test_the_vectorised_rollout_matches_the_step() -> None:
                 t_room, t_rad, float(series.u[i]), float(series.t_out[i]), float(series.p_kw[i])
             )
             assert abs(t_room - room[row, k]) < 1e-9
+
+
+def test_learns_the_buildings_night_setback() -> None:
+    """The water is cooler at night: learned when the time zone is known."""
+    from datetime import UTC
+
+    true = TRUE | {"z": 20.0}
+    rows = simulate(96, true=true, seed=11)
+    fit = fit_room(rows, now=rows[-1].ts, tz=UTC)
+    assert fit.night_status == "used"
+    k = fit.coefficients
+    assert (k["night_start"], k["night_end"]) == (23, 6)
+    assert abs(k["z"] - 20.0) < 8.0, k["z"]
+    # Without the time zone there is nothing to learn it from.
+    assert fit_room(rows, now=rows[-1].ts).night_status == "none"
+
+
+def test_learns_what_an_open_inside_door_costs() -> None:
+    true = TRUE | {"o": -1.0}
+    rows = simulate(72, true=true, door=True, seed=12)
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.door_status == "used"
+    assert abs(fit.coefficients["o"] + 1.0) < 0.4, fit.coefficients["o"]
+
+
+def test_learns_the_heat_of_a_shower() -> None:
+    true = TRUE | {"s": 4.0}
+    rows = simulate(96, true=true, showers=True, seed=13)
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.shower_status == "used"
+    assert fit.coefficients["s"] > 2.0
+
+
+def test_a_supply_pipe_probe_replaces_the_guesswork() -> None:
+    true = TRUE | {"x": 1.2}
+    rows = simulate(72, true=true, probe=True, seed=14)
+    from datetime import UTC
+
+    fit = fit_room(rows, now=rows[-1].ts, tz=UTC)
+    assert fit.probe_status == "used"
+    assert fit.supply_status in ("probe_used", "none")
+    assert fit.night_status in ("probe_used", "none")
+    assert abs(fit.coefficients["x"] - 1.2) < 0.4, fit.coefficients["x"]
+    assert fit.usable
+    assert fit.rmse_3h is not None and fit.rmse_3h < 0.2
+    # A forecast uses the water temperature it is given.
+    hot = fit.step(20.0, 30.0, 1.0, 5.0, 0.0, t_supply=60.0)[1]
+    cold = fit.step(20.0, 30.0, 1.0, 5.0, 0.0, t_supply=35.0)[1]
+    assert hot > cold

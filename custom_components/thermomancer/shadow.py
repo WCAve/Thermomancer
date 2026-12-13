@@ -21,10 +21,20 @@ from __future__ import annotations
 
 import math
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .model import DT_HOURS, GATE_RMSE_3H, H1, H3, STEP_SECONDS, T_REF, ModelFit
+from .model import (
+    DOOR_HOLD_STEPS,
+    DT_HOURS,
+    GATE_RMSE_3H,
+    H1,
+    H3,
+    SHOWER_HOLD_STEPS,
+    STEP_SECONDS,
+    ModelFit,
+)
 
 GATE_DAYS = 7.0
 # Keep a little more than the gate's week, so a full week can actually be seen.
@@ -55,6 +65,10 @@ class StepObs:
     p_kw: float
     window_open: bool
     p_air: float = 0.0  # air conditioner kW, + heating, - cooling
+    hour: float | None = None  # local hour the step started
+    door: float = 0.0  # share of the step an inside door was open
+    shower: float = 0.0  # share of the step a shower ran
+    t_sup: float | None = None  # supply-pipe probe, °C
 
 
 @dataclass
@@ -67,6 +81,10 @@ class _Acc:
     us: list[float | None] = field(default_factory=list)
     ps: list[float] = field(default_factory=list)
     airs: list[float] = field(default_factory=list)
+    doors: list[float] = field(default_factory=list)
+    showers: list[float] = field(default_factory=list)
+    sups: list[float] = field(default_factory=list)
+    hour: float | None = None
     window: bool = False
 
 
@@ -140,6 +158,11 @@ class ShadowScorer:
         window_open: bool,
         fit: ModelFit | None,
         p_air: float = 0.0,
+        *,
+        hour: float | None = None,
+        door: bool | None = None,
+        shower: bool | None = None,
+        t_supply: float | None = None,
     ) -> bool:
         """Add one minute. Returns True when a step closed (and was scored)."""
         step = int(ts // STEP_SECONDS)
@@ -149,7 +172,7 @@ class ShadowScorer:
             closed = True
             self._acc = None
         if self._acc is None:
-            self._acc = _Acc(step)
+            self._acc = _Acc(step, hour=hour)
         acc = self._acc
         acc.n += 1
         if t_room is not None:
@@ -161,6 +184,10 @@ class ShadowScorer:
         acc.us.append(None if valve is None else valve / 100.0)
         acc.ps.append((p_w or 0.0) / 1000.0)
         acc.airs.append(p_air)
+        acc.doors.append(float(door or False))
+        acc.showers.append(float(shower or False))
+        if t_supply is not None:
+            acc.sups.append(t_supply)
         acc.window = acc.window or window_open
         return closed
 
@@ -177,6 +204,10 @@ class ShadowScorer:
             p_kw=_mean(acc.ps) or 0.0,
             window_open=acc.window,
             p_air=_mean(acc.airs) or 0.0,
+            hour=acc.hour,
+            door=_mean(acc.doors) or 0.0,
+            shower=_mean(acc.showers) or 0.0,
+            t_sup=_mean(acc.sups),
         )
         if self.buffer and self.buffer[-1].step != obs.step - 1:
             self.buffer.clear()  # a gap: replays can't cross it
@@ -200,12 +231,15 @@ class ShadowScorer:
         full = all(o.u is not None for o in window[:-1])
         t_room, t_rad = start.t_room, start.t_rad
         for o in window[:-1]:
+            extra = {"hour": o.hour, "door": o.door, "shower": o.shower, "t_supply": o.t_sup}
             if full:
-                t_room, t_rad = fit.step(t_room, t_rad, o.u or 0.0, o.t_out, o.p_kw, o.p_air)
+                t_room, t_rad = fit.step(
+                    t_room, t_rad, o.u or 0.0, o.t_out, o.p_kw, o.p_air, **extra
+                )
             else:
                 # Room part only: the radiator follows what was measured.
                 assert o.t_rad is not None
-                t_room, _ = fit.step(t_room, o.t_rad, 0.0, o.t_out, o.p_kw, o.p_air)
+                t_room, _ = fit.step(t_room, o.t_rad, 0.0, o.t_out, o.p_kw, o.p_air, **extra)
             if not math.isfinite(t_room):
                 return
         self.errors.append(
@@ -268,8 +302,7 @@ class ShadowScorer:
         radiator equation for u over the last 30 minutes.
         """
         recent = [o for o in list(self.buffer)[-7:] if o.t_room is not None and o.t_rad is not None]
-        e = fit.coefficients.get("e", 0.0)
-        if len(recent) < 2 or e <= 0:
+        if len(recent) < 2 or not fit.usable:
             return None
         f = fit.coefficients.get("f", 0.0)
         g = fit.coefficients.get("g", 0.0)
@@ -279,8 +312,9 @@ class ShadowScorer:
         assert recent[-1].t_rad is not None and recent[0].t_rad is not None
         slope = (recent[-1].t_rad - recent[0].t_rad) / hours
         gaps = [o.t_rad - o.t_room for o in recent]  # type: ignore[operator]
-        out = recent[-1].t_out if recent[-1].t_out is not None else fit.default_outdoor
-        gain = e + (fit.coefficients.get("w", 0.0) * (T_REF - out) if out is not None else 0.0)
+        last = recent[-1]
+        assert last.t_rad is not None
+        gain = fit.valve_gain(last.t_out, last.t_rad, last.hour, last.t_sup)
         if gain <= 0:
             return None
         # The share of a fully open valve's heat, then the opening that gives it.
@@ -296,13 +330,33 @@ def forecast(
     p_kw: float,
     steps: int,
     p_air: float = 0.0,
+    *,
+    hours: Sequence[float] = (),
+    door: float = 0.0,
+    shower: float = 0.0,
+    t_supply: float | None = None,
 ) -> float | None:
-    """Room temperature after `steps` 5-minute steps with all inputs held."""
+    """Room temperature after `steps` 5-minute steps with all inputs held.
+
+    `hours`: the local hour of each step ahead (for the night setback), when known.
+    """
     if not fit.usable:
         return None
     for i in range(steps):
-        # The air conditioner is assumed to keep going for an hour, then stop.
-        t_room, t_rad = fit.step(t_room, t_rad, u, t_out, p_kw, p_air if i < H1 else 0.0)
+        # The air conditioner and an open door are assumed to stay for an hour, a
+        # shower for a quarter of an hour.
+        t_room, t_rad = fit.step(
+            t_room,
+            t_rad,
+            u,
+            t_out,
+            p_kw,
+            p_air if i < H1 else 0.0,
+            hour=hours[i] if i < len(hours) else None,
+            door=door if i < DOOR_HOLD_STEPS else 0.0,
+            shower=shower if i < SHOWER_HOLD_STEPS else 0.0,
+            t_supply=t_supply,
+        )
         if not math.isfinite(t_room):
             return None
     return t_room

@@ -31,6 +31,8 @@ from .const import (
     CONF_COMFORT_TEMPERATURE,
     CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
+    CONF_HUMIDITY_SENSOR,
+    CONF_INSIDE_DOORS,
     CONF_LEARN_ONLY,
     CONF_RECOVERY_LEAD,
     CONF_RETURN_TEMPERATURE,
@@ -88,6 +90,7 @@ from .health import (
 from .model import H1, H3, STEP_SECONDS, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
 from .shadow import ShadowScorer, forecast
+from .shower import ShowerDetector
 from .store import Sample
 from .window import WindowDetector
 
@@ -150,6 +153,12 @@ class Readings:
     airco_defrost: bool = False
     airco_unavailable: bool = False
     airco_conflict: bool = False  # compressor and mode or power disagree
+    # An inside door open, a shower running (None when the room has neither), the
+    # humidity, and the building's water temperature from a supply-pipe probe.
+    door_open: bool | None = None
+    shower: bool | None = None
+    humidity: float | None = None
+    t_supply: float | None = None
 
     @property
     def p_air(self) -> float:
@@ -178,6 +187,7 @@ class Room:
         outdoor_sensor: str | None,
         record: Callable[[Sample], None],
         save_state: Callable[[], None],
+        supply_sensor: str | None = None,
     ) -> None:
         """Set up from the room's configuration."""
         self.hass = hass
@@ -210,12 +220,18 @@ class Room:
         self.learn_only = bool(cfg.get(CONF_LEARN_ONLY, False))
         self.window_detection = bool(cfg.get(CONF_WINDOW_DETECTION, True))
         self.window_detector = WindowDetector()
+        self.inside_doors: list[str] = cfg.get(CONF_INSIDE_DOORS, [])
+        self.humidity_sensor: str | None = cfg.get(CONF_HUMIDITY_SENSOR)
+        self.shower_detector = ShowerDetector()
+        self._doors_were_open = False
+        self._quiet_until: datetime | None = None
         self.presets = {
             PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
             PRESET_ECO: float(cfg.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)),
             PRESET_AWAY: self.comfort_min,
         }
         self.outdoor_sensor = outdoor_sensor
+        self.supply_sensor = supply_sensor
         self._record = record
         self.save_state = save_state
 
@@ -280,7 +296,6 @@ class Room:
         self.issues: set[str] = set()
         self._trv_missing_since: datetime | None = None
         self._airco_since: dict[str, datetime] = {}
-        self._airco_quiet_until: datetime | None = None
         # Since when heating control has had the valve fully open and the room still
         # short of its target (see health.OUT_OF_REACH_MINUTES).
         self._full_since: datetime | None = None
@@ -436,6 +451,7 @@ class Room:
             self.return_temperature,
             r.t_outdoor,
             (r.heat_power or 0.0) / 1000,
+            r.t_supply,
         )
 
     @property
@@ -446,9 +462,13 @@ class Room:
         """
         if self.model is None or not self.model.gate_passed:
             return None
-        t_out = self.readings.t_outdoor if self.readings is not None else None
+        r = self.readings
         minutes = self.model.warmup_minutes(
-            self.comfort_min, self.comfort_min, self.return_temperature, t_out
+            self.comfort_min,
+            self.comfort_min,
+            self.return_temperature,
+            r.t_outdoor if r is not None else None,
+            t_supply=r.t_supply if r is not None else None,
         )
         if minutes is None:
             return None
@@ -479,6 +499,10 @@ class Room:
             r.window_open,
             self.model,
             r.p_air,
+            hour=dt_util.as_local(now).hour,
+            door=r.door_open,
+            shower=r.shower,
+            t_supply=r.t_supply,
         )
         if not closed:
             return
@@ -499,8 +523,22 @@ class Room:
             self.forecast_1h = self.forecast_3h = None
             return
         args = (fit, r.t_room, r.t_radiator, u, r.t_outdoor, p_kw)
-        self.forecast_1h = forecast(*args, H1, r.p_air)
-        self.forecast_3h = forecast(*args, H3, r.p_air)
+        extra = self._ahead(now, r, H3)
+        self.forecast_1h = forecast(*args, H1, r.p_air, **extra)
+        self.forecast_3h = forecast(*args, H3, r.p_air, **extra)
+
+    @staticmethod
+    def _ahead(now: datetime, r: Readings, steps: int) -> dict[str, Any]:
+        """The inputs a forecast from now holds or knows ahead: hours, door, shower, water."""
+        return {
+            "hours": [
+                dt_util.as_local(now + timedelta(seconds=STEP_SECONDS * (k + 1))).hour
+                for k in range(steps)
+            ],
+            "door": float(bool(r.door_open)),
+            "shower": float(bool(r.shower)),
+            "t_supply": r.t_supply,
+        }
 
     def _control_forecast(
         self, now: datetime, r: Readings, fit: ModelFit, p_kw: float
@@ -514,7 +552,15 @@ class Room:
         goals = targets(now, self.target_at, H3)
         correction = self._correction(now) or 0.0
         return forecast_pi(
-            fit, self._pi, r.t_room, r.t_radiator, r.t_outdoor, p_kw, goals, correction
+            fit,
+            self._pi,
+            r.t_room,
+            r.t_radiator,
+            r.t_outdoor,
+            p_kw,
+            goals,
+            correction,
+            **self._ahead(now, r, H3),
         )
 
     def _correction(self, now: datetime) -> float | None:
@@ -588,8 +634,21 @@ class Room:
                 (s := get(e)) is not None and s.state == STATE_ON for e in self.window_sensors
             ),
             room_stale=room_stale,
+            door_open=any(
+                (s := get(e)) is not None and s.state == STATE_ON for e in self.inside_doors
+            )
+            if self.inside_doors
+            else None,
+            humidity=_float(get(self.humidity_sensor)) if self.humidity_sensor else None,
+            t_supply=_float(get(self.supply_sensor)) if self.supply_sensor else None,
             **airco,
         )
+
+    def _detect_shower(self, now: datetime, r: Readings) -> Readings:
+        """Add whether a shower runs, from the humidity (rooms with a humidity sensor)."""
+        if self.humidity_sensor is None:
+            return r
+        return replace(r, shower=self.shower_detector.update(now.timestamp(), r.humidity))
 
     def _read_airco(self, t_room: float | None) -> dict[str, Any]:
         """The air conditioner's side of Readings; empty when the room has none."""
@@ -642,7 +701,7 @@ class Room:
         if self.seance_resume and self.planner is None and await self._try_resume(now):
             return
         async with self._busy:
-            r = self._detect_window(now, self.read(now))
+            r = self._detect_window(now, self._detect_shower(now, self.read(now)))
             self.readings = r
             mode = "observe"
             if self.restore_pending:
@@ -676,6 +735,10 @@ class Room:
                     airco_power=r.airco_power,
                     airco_hz=r.airco_hz,
                     airco_defrost=r.airco_defrost,
+                    door_open=r.door_open,
+                    shower=r.shower,
+                    humidity=r.humidity,
+                    t_supply=r.t_supply,
                 )
             )
             self.last_tick = now
@@ -685,15 +748,20 @@ class Room:
     def _detect_window(self, now: datetime, r: Readings) -> Readings:
         """Add an open window that a sudden temperature drop gives away.
 
-        Paused while the air conditioner heats or cools and for a while after: its
-        cooling drops the room as fast as an open window, and those minutes are the
-        data the model needs to learn the air conditioner.
+        Paused while the air conditioner heats or cools, while a shower runs, and for a
+        while after either, and after an inside door opens: the air conditioner's cooling,
+        or a warm bathroom's door opening onto a cool hallway, drops the room as fast as
+        an open window, and those minutes are data the model needs.
         """
+        doors_open = bool(r.door_open)
+        if doors_open and not self._doors_were_open:
+            self._quiet_until = now + AIRCO_WINDOW_PAUSE
+        self._doors_were_open = doors_open
         if not self.window_detection or r.room_stale:
             return r
-        if r.airco_dir:
-            self._airco_quiet_until = now + AIRCO_WINDOW_PAUSE
-        if self._airco_quiet_until is not None and now < self._airco_quiet_until:
+        if r.airco_dir or r.shower:
+            self._quiet_until = now + AIRCO_WINDOW_PAUSE
+        if self._quiet_until is not None and now < self._quiet_until:
             self.window_detector.reset()
             return r
         if self.window_detector.update(now.timestamp(), r.t_room):
@@ -934,6 +1002,7 @@ class Room:
                 if made is None
                 else max(0, int((now - made).total_seconds() // STEP_SECONDS)),
                 correction=self.model_correction or 0.0,
+                **self._ahead(now, r, len(targets(now, self.target_at))),
             )
             try:
                 result = await self.hass.async_add_executor_job(plan, fit, inp)
