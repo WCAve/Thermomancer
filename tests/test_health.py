@@ -81,3 +81,23 @@ def test_trv_reading_near_the_backstop() -> None:
     assert evaluate(near, set())[ISSUE_READS_LOW] == {"reading": "8.5", "setpoint": "7"}
     assert ISSUE_READS_LOW not in evaluate(replace(near, trv_reading=9.0), set())
     assert ISSUE_READS_LOW not in evaluate(replace(near, trv_reading=None), set())
+
+
+def test_target_out_of_reach() -> None:
+    from custom_components.thermomancer.health import ISSUE_OUT_OF_REACH
+
+    base = {
+        "model_usable": False,
+        "validated_rmse_3h": None,
+        "recent_rmse_3h": None,
+        "recent_scored_3h": 0,
+        "room_stale": False,
+        "trv_missing_minutes": 0,
+        "target": 22.0,
+        "room_temperature": 21.2,
+    }
+    assert ISSUE_OUT_OF_REACH not in evaluate(
+        HealthInput(**base, full_valve_short_minutes=179), set()
+    )
+    issue = evaluate(HealthInput(**base, full_valve_short_minutes=181), set())[ISSUE_OUT_OF_REACH]
+    assert issue == {"hours": "3", "target": "22", "temperature": "21.2"}

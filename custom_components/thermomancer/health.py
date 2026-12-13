@@ -28,6 +28,11 @@ ISSUE_READS_LOW = "trv_reads_low"
 ISSUE_AIRCO_UNAVAILABLE = "airco_unavailable"
 ISSUE_AIRCO_SIGNALS = "airco_signals"
 ISSUE_AIRCO_DEFROST = "airco_defrost_stuck"
+ISSUE_OUT_OF_REACH = "target_out_of_reach"
+# The valve fully open for this long with the room still this far below its target:
+# the radiator can't deliver more.
+OUT_OF_REACH_MINUTES = 180
+OUT_OF_REACH_MARGIN = 0.3
 # The air conditioner's sensors disagreeing, or a defrost that never ends, this long.
 AIRCO_CONFLICT_MINUTES = 10
 AIRCO_DEFROST_MINUTES = 90
@@ -58,6 +63,11 @@ class HealthInput:
     airco_unavailable_minutes: float = 0.0
     airco_conflict_minutes: float = 0.0
     airco_defrost_minutes: float = 0.0
+    # Minutes in a row heating control has had the valve fully open with the room still
+    # OUT_OF_REACH_MARGIN below its target, and those two temperatures now.
+    full_valve_short_minutes: float = 0.0
+    target: float | None = None
+    room_temperature: float | None = None
 
 
 def drift_threshold(validated_rmse_3h: float | None) -> float:
@@ -108,4 +118,14 @@ def evaluate(h: HealthInput, active: set[str]) -> dict[str, dict[str, str]]:
         issues[ISSUE_AIRCO_SIGNALS] = {"minutes": f"{h.airco_conflict_minutes:.0f}"}
     if h.airco_defrost_minutes >= AIRCO_DEFROST_MINUTES:
         issues[ISSUE_AIRCO_DEFROST] = {"minutes": f"{h.airco_defrost_minutes:.0f}"}
+    if (
+        h.full_valve_short_minutes >= OUT_OF_REACH_MINUTES
+        and h.target is not None
+        and h.room_temperature is not None
+    ):
+        issues[ISSUE_OUT_OF_REACH] = {
+            "hours": f"{h.full_valve_short_minutes / 60:.0f}",
+            "target": f"{h.target:g}",
+            "temperature": f"{h.room_temperature:.1f}",
+        }
     return issues

@@ -6,6 +6,19 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-13
+
+### Added
+
+- **The predictive planner corrects for a model that is a little off.** It tracks how far
+  the room has been from the model's 1-hour predictions over the last 2 hours and adds
+  that to its plan, once the target has stayed the same for 2 hours, so the room no longer
+  settles just short of (or above) its target. Shown as *model correction* in the panel
+  and as `model_correction` on the thermostat. The forecasts under the PI controller use
+  it too.
+- **A Repairs issue and a notification when a room can't reach its target**: the valve
+  fully open for 3 hours and the room still more than 0.3 °C short.
+
 ## [0.9.0] - 2026-12-13
 
 ### Changed

@@ -185,6 +185,9 @@ class RoomThermostat(RoomEntity, ClimateEntity):
             "controller": room.controller_kind,
             "valve": room.last_written,
             "safety_rule": room.safety_rule,
+            "model_correction": round(room.model_correction, 2)
+            if room.model_correction is not None
+            else None,
             "planned_valve": [round(100 * b) for b in p.blocks] if p else None,
             "planned_temperature": [round(t, 2) for t in p.temperatures[5::6]] if p else None,
             "override_until": room.override_until.isoformat() if room.override_until else None,

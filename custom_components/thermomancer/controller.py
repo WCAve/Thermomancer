@@ -4,7 +4,9 @@ The planner (model predictive control) looks 6 hours ahead in 5-minute steps. Th
 valve is held for 30-minute blocks at one of a few levels; coordinate descent picks
 the levels that keep the room on its schedule (pre-heating included), weighing
 overshoot above undershoot and both above energy and valve movement. Only the first
-block is applied; the plan is redone every 5 minutes.
+block is applied; the plan is redone every 5 minutes. A correction for how far the
+model has lately been off is added to its forecasts, so a model that is a little wrong
+still brings the room to its target instead of settling just short of it.
 
 When the model isn't trusted, a PI controller with feed-forward from other heat
 sources takes over. Safety rules wrap whichever one runs.
@@ -130,6 +132,9 @@ class PlanInput:
     targets: Sequence[float]  # one per step, HORIZON_STEPS long
     previous: Sequence[float] = ()  # last plan's block levels, for a warm start
     previous_age_steps: int = 0  # how many 5-minute steps ago that plan was made
+    # °C per hour to add to the model's room temperature: how far reality has lately
+    # been from the model's predictions (see ShadowScorer.correction).
+    correction: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -156,6 +161,7 @@ def _rollout(fit: ModelFit, inp: PlanInput, blocks: Sequence[float]) -> tuple[fl
         prev = u
         for k in range(b * BLOCK_STEPS, (b + 1) * BLOCK_STEPS):
             t_room, t_rad = fit.step(t_room, t_rad, u, inp.t_out, inp.p_kw)
+            t_room += inp.correction * DT_HOURS
             if not math.isfinite(t_room):
                 return math.inf, temps
             temps.append(t_room)
@@ -272,16 +278,19 @@ def forecast_pi(
     t_out: float | None,
     p_kw: float,
     goals: Sequence[float],
+    correction: float = 0.0,
 ) -> list[float]:
     """Room temperature per step ahead with the PI controller doing what it will do.
 
     The controller is copied, so the real one isn't touched. One entry per target.
+    `correction` (°C per hour) is added as in the planner.
     """
     pi = replace(pi)
     out = []
     for target in goals:
         u = pi.update(target, t_room, p_kw, STEP_SECONDS / 60) / 100
         t_room, t_rad = fit.step(t_room, t_rad, u, t_out, p_kw)
+        t_room += correction * DT_HOURS
         if not math.isfinite(t_room):
             break
         out.append(t_room)

@@ -79,6 +79,8 @@ from .health import (
     ISSUE_DRIFT,
     ISSUE_EXTERNAL,
     ISSUE_OFFSET,
+    ISSUE_OUT_OF_REACH,
+    OUT_OF_REACH_MARGIN,
     TRV_SETTING_ISSUES,
     HealthInput,
     evaluate,
@@ -108,6 +110,9 @@ CONFLICT_WINDOW = timedelta(hours=1)
 # After a restart, how long a séance that was running waits for the TRV, the room sensor
 # and the first model fit before it gives up on resuming.
 RESUME_WAIT = timedelta(minutes=30)
+# The planner's correction for a model that is a little off is only used once the target
+# has stayed the same this long.
+CORRECTION_STEADY = timedelta(hours=2)
 # Open-window detection pauses this long after the air conditioner last ran.
 AIRCO_WINDOW_PAUSE = timedelta(minutes=15)
 # Give the TRV this long to report a value we wrote before checking for conflicts.
@@ -255,6 +260,11 @@ class Room:
         self.override_target: float | None = None
         self.override_until: datetime | None = None
         self.control_plan: Plan | None = None
+        # °C per hour the planner adds for how far the model has lately been off, and
+        # since when the target has stayed the same (the correction waits for that).
+        self.model_correction: float | None = None
+        self._steady_target: float | None = None
+        self._steady_since: datetime | None = None
         self.controller_kind: str | None = None
         self.safety_rule: str | None = None
         self._pi = PIController()
@@ -271,6 +281,9 @@ class Room:
         self._trv_missing_since: datetime | None = None
         self._airco_since: dict[str, datetime] = {}
         self._airco_quiet_until: datetime | None = None
+        # Since when heating control has had the valve fully open and the room still
+        # short of its target (see health.OUT_OF_REACH_MINUTES).
+        self._full_since: datetime | None = None
         # Called after a séance ends, so the integration can learn from it.
         self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
@@ -499,7 +512,24 @@ class Room:
             age = max(0, int((now - self._plan_made_at).total_seconds() // STEP_SECONDS))
             return list(plan_.temperatures[age:])
         goals = targets(now, self.target_at, H3)
-        return forecast_pi(fit, self._pi, r.t_room, r.t_radiator, r.t_outdoor, p_kw, goals)
+        correction = self._correction(now) or 0.0
+        return forecast_pi(
+            fit, self._pi, r.t_room, r.t_radiator, r.t_outdoor, p_kw, goals, correction
+        )
+
+    def _correction(self, now: datetime) -> float | None:
+        """How far the model has lately been off (°C per hour), once the target is steady.
+
+        Right after the target changes, the last two hours' errors come from heating up
+        or cooling down and say little about holding the new target, so the correction
+        waits until the target has stayed the same for CORRECTION_STEADY.
+        """
+        target = self.target_at(now)
+        if self._steady_target != target or self._steady_since is None:
+            self._steady_target, self._steady_since = target, now
+        if now - self._steady_since < CORRECTION_STEADY:
+            return None
+        return self.shadow.correction(now.timestamp())
 
     # ----------------------------------------------------------------- readings
 
@@ -704,6 +734,9 @@ class Room:
         )
         fit = self.model
         recent = self.shadow.stats(since=now.timestamp() - 86400)
+        if not self.control_active or self.safety_rule is not None:
+            self._full_since = None
+        full_minutes = (now - self._full_since).total_seconds() / 60 if self._full_since else 0.0
         wanted = evaluate(
             HealthInput(
                 model_usable=fit is not None and fit.usable,
@@ -716,6 +749,9 @@ class Room:
                 write_error=self.write_error,
                 **self._airco_health(now, r),
                 **self._trv_health(),
+                full_valve_short_minutes=full_minutes,
+                target=self.target_at(now),
+                room_temperature=r.t_room,
             ),
             self.issues,
         )
@@ -744,6 +780,16 @@ class Room:
                     f"over the last day are {placeholders['error']} °C. Something changed in "
                     f"the room or the season. {action} A séance helps it relearn faster.",
                     topic="drift",
+                )
+            if key == ISSUE_OUT_OF_REACH and key not in self.issues:
+                self.notify(
+                    f"{self.name} hasn't reached {placeholders['target']} °C after "
+                    f"{placeholders['hours']} hours with the valve fully open (it is "
+                    f"{placeholders['temperature']} °C). The radiator can't deliver more: "
+                    "the building's water may not be hot enough, the valve may be stuck or "
+                    "the radiator may be too small for this target. Thermomancer keeps "
+                    "heating; this clears by itself once the room gets there.",
+                    topic="reach",
                 )
         for key in self.issues - wanted.keys():
             ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{self.id}")
@@ -857,6 +903,11 @@ class Room:
         # Between plans, keep going for the last wish (retrying it if its write failed).
         valve, _ = apply_safety(self._wish or 0.0, safety)
         await self._write_valve(valve, now)
+        short = r.t_room is not None and r.t_room < self.target_at(now) - OUT_OF_REACH_MARGIN
+        if valve >= 99 and short:
+            self._full_since = self._full_since or now
+        else:
+            self._full_since = None
 
     async def _control_wish(self, now: datetime, r: Readings) -> float:
         """Valve the planner (or the PI fallback) wants."""
@@ -871,6 +922,7 @@ class Room:
             and r.t_radiator is not None
         ):
             made = self._plan_made_at
+            self.model_correction = self._correction(now)
             inp = PlanInput(
                 t_room=r.t_room,
                 t_rad=r.t_radiator,
@@ -881,6 +933,7 @@ class Room:
                 previous_age_steps=0
                 if made is None
                 else max(0, int((now - made).total_seconds() // STEP_SECONDS)),
+                correction=self.model_correction or 0.0,
             )
             try:
                 result = await self.hass.async_add_executor_job(plan, fit, inp)
@@ -899,6 +952,7 @@ class Room:
         )
         self.control_plan = None
         self._plan_made_at = None
+        self.model_correction = None
         self.controller_kind = "pi"
         wish = self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
         self.save_state()  # the PI's integral survives a restart
