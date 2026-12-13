@@ -34,6 +34,7 @@ def simulate(
     true: dict[str, float] | None = None,
     airco: bool = False,
     defrost_at: int | None = None,
+    outdoor_swing: float = 3.0,
 ) -> list[Row]:
     """Minute rows from a known 2-node house, sun-free.
 
@@ -62,7 +63,7 @@ def simulate(
             valve = round(min(100.0, max(0.0, 50 + 40 * (target - t_room))))
         elif not seance:
             valve = 100.0  # the TRV regulates internally; the number means nothing
-        t_out = 5.0 + 3.0 * math.sin(2 * math.pi * m / 1440)
+        t_out = 5.0 + outdoor_swing * math.sin(2 * math.pi * m / 1440)
         p_kw = (0.15 if (m // 200) % 2 else 0.0) if pc else 0.0
         u = valve / 100 if (seance or control) else (0.3 if t_room < 21 else 0.0)
         open_ = window_minutes is not None and window_minutes[0] <= m < window_minutes[1]
@@ -77,7 +78,11 @@ def simulate(
             + true["c"] * p_kw
             + true["d"]
         )
-        d_rad = true["e"] * u - true["f"] * (t_rad - t_room) + true["g"]
+        # A real valve passes most water early (n > 1), and a building boiler sends
+        # hotter water when it's colder outside (w > 0).
+        supply = true["e"] + true.get("w", 0.0) * (15.0 - t_out)
+        phi = 1.0 - (1.0 - u) ** true.get("n", 1.0)
+        d_rad = supply * phi - true["f"] * (t_rad - t_room) + true["g"]
         t_room += d_room / 60
         t_rad += d_rad / 60
         rows.append(
@@ -250,3 +255,72 @@ def test_recent_data_outweighs_old_data() -> None:
     with patch.object(model, "HALF_LIFE_DAYS", 1e9):
         flat = fit_room(old + new, now=now).coefficients["c"]
     assert abs(weighted - TRUE["c"]) < abs(flat - TRUE["c"])
+
+
+def test_learns_a_curved_valve_and_hotter_water_when_it_is_cold() -> None:
+    """A real valve gives most of its heat early; a building boiler runs hotter in the cold."""
+    true = TRUE | {"e": 25.0, "n": 3.0, "w": 1.5}
+    rows = simulate(72, true=true, outdoor_swing=5.0, seed=4)
+    fit = fit_room(rows, now=rows[-1].ts)
+    k = fit.coefficients
+    assert abs(k["n"] - 3.0) < 0.5, k["n"]
+    assert abs(k["w"] - 1.5) < 0.5, k["w"]
+    assert fit.supply_status == "used"
+    assert fit.rmse_3h is not None and fit.rmse_3h < 0.2
+    # Half open gives far more than half the heat.
+    assert fit.valve_for(0.875) < 0.55
+
+
+def test_a_straight_valve_stays_straight() -> None:
+    fit = fit_room(simulate(48), now=START)
+    assert fit.coefficients["n"] < 1.3
+    assert fit.supply_status == "rejected"  # the water doesn't depend on outside here
+
+
+def test_a_model_that_cant_heat_the_room_is_not_used() -> None:
+    """Only valve-shut data: nothing says how the valve heats the room."""
+    rows = [
+        Row(**{**r.__dict__, "valve": 0.0})
+        for r in simulate(24, control=True, true=TRUE | {"e": 0.0})
+    ]
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.status == "need_data"
+    assert not fit.usable
+    assert fit.warmup_minutes(18.0, 18.0, 21.0, 5.0) is None
+
+
+def test_a_sensor_jump_does_not_spoil_the_fit() -> None:
+    rows = simulate(24, seed=6)
+    jumped = [
+        Row(**{**r.__dict__, "t_room": r.t_room + 3.0}) if i >= 700 else r
+        for i, r in enumerate(rows)
+    ]
+    fit = fit_room(jumped, now=jumped[-1].ts)
+    assert fit.usable
+    assert abs(fit.coefficients["a"] - TRUE["a"]) / TRUE["a"] < 0.5
+
+
+def test_heat_loss_to_outside_does_not_collapse() -> None:
+    """With little outdoor variation, b is pulled towards a plausible value, not zero."""
+    rows = simulate(24, outdoor_swing=0.3, seed=8)
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.coefficients["b"] >= model.B_MIN
+    assert fit.outdoor_time_constant_h is not None and fit.outdoor_time_constant_h < 200
+
+
+def test_the_vectorised_rollout_matches_the_step() -> None:
+    import numpy as np
+
+    true = TRUE | {"e": 25.0, "n": 3.0, "w": 1.5}
+    fit = fit_room(simulate(48, true=true, outdoor_swing=5.0, seed=2), now=START)
+    series = resample(simulate(6, true=true, seed=5))
+    starts = np.array([0, 10])
+    room, _ = model._simulate(fit.coefficients, series, starts, model._outdoor(series, 5.0))
+    for row, s in enumerate(starts):
+        t_room, t_rad = series.t_room[s], series.t_rad[s]
+        for k in range(model.H3):
+            i = s + k
+            t_room, t_rad = fit.step(
+                t_room, t_rad, float(series.u[i]), float(series.t_out[i]), float(series.p_kw[i])
+            )
+            assert abs(t_room - room[row, k]) < 1e-9

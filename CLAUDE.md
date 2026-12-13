@@ -11,15 +11,29 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   protection and a fallback when inputs are stale or unavailable.
 - Valves are only written by a séance the user started or planned (within the comfort band) or by
   heating control, which runs unless the room is set to Learn only. Both produce learning
-  data: the model trusts the valve position whenever Thermomancer holds it. Either way a snapshot is persisted first and
-  restored on stop, unload, restart, stale sensors (séance) or any outside change to the
-  valve. A séance that a restart or reload interrupts resumes by itself (`seance_resume`, set
+  data: the model trusts the valve position whenever Thermomancer holds it. Who holds the TRV
+  (`held_by`) is persisted before anything is written. A séance and heating control hand the
+  TRV to each other directly, without letting go in between.
+- When Thermomancer lets go of a TRV (shutdown or restart, unload, disable, delete, the
+  watchdog, giving up after outside changes) it leaves it in frost protection: setpoint 7 °C
+  (or the TRV's minimum), opening 100 %, closing 100 %, so the valve is shut unless the TRV's
+  own sensor drops below 7 °C. The user never wants the TRV to regulate a heated room by
+  itself. Only a Learn only room gets the TRV's own settings back (`trv_own`, recorded the
+  first time Thermomancer takes it over). Once a room starts letting go, no valve write may
+  land, and during an unload nothing takes the TRV again. The valve is never held across a
+  restart.
+- An outside change to a held TRV (valve, opening degree, setpoint, switched off) is put
+  right and the user is told; after 3 within an hour Thermomancer stops (séance and heating
+  control) and leaves frost protection until the user presses Heat or Off. The TRVs are on
+  child lock, so outside changes are glitches (a reboot after a battery change), not people.
+- A séance that a restart or reload interrupts resumes by itself (`seance_resume`, set
   when it starts, cleared whenever it ends otherwise) once the TRV, room sensor and first model
-  fit are back, within 30 minutes and before `back_by`; the valve is never held across the restart. Thermomancer never controls other thermostat integrations (such as Versatile
-  Thermostat); the user disables those by hand. Heating control is on by default; the per-room
-  option *Learn only* (`learn_only`) switches it off. It starts with the PI controller; the predictive
-  planner is only used once the model has passed a week of shadow mode. The thermostat's
-  Off holds `comfort_min`. A séance takes precedence over heating control.
+  fit are back, within 30 minutes and before `back_by`. Thermomancer never controls other
+  thermostat integrations (such as Versatile Thermostat); the user disables those by hand.
+  Heating control is on by default; the per-room option *Learn only* (`learn_only`) switches
+  it off. It starts with the PI controller; the predictive planner is only used once the
+  model has passed a week of shadow mode. The thermostat's Off holds `comfort_min`, and Heat
+  goes back to the schedule. A séance takes precedence over heating control.
 - While Thermomancer holds a TRV with both degree entities, the TRV's setpoint is 7 °C (the
   frost backstop) and the opening degree 100%; the valve is steered with the closing degree
   alone (position = 100 - closing). TRVs with only an opening degree are held at 30 °C.
@@ -41,7 +55,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `model.py`: room model fit, validation and prediction, numpy only (no HA imports), unit-tested
   - `shadow.py`: shadow scoring and live forecasts, pure Python, unit-tested
   - `controller.py`: schedule, predictive planner, PI fallback and safety rules, pure Python, unit-tested
-  - `climate.py`: the room thermostat entity and the `set_schedule` and `reset_model` services
+  - `climate.py`: the room thermostat entity and the `set_schedule`, `reset_model`, `plan_seance`
+    and `cancel_seance` services
   - `history.py`: downsampling, segments and gaps for charts, CSV export, pure Python, unit-tested
   - `websocket_api.py`: `thermomancer/rooms`, `thermomancer/history`, `thermomancer/export` for the frontend
   - `frontend/`: card, panel and shared chart code (plain JS modules, no build step), registered by `frontend/__init__.py`
@@ -50,7 +65,9 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `diagnostics.py`: the diagnostics download
   - `airco.py`: reads an air conditioner (heating, cooling or idle; the compressor decides), pure Python, unit-tested
   - `coverage.py`: hours of data per valve regime and the séance suggestion, pure Python, unit-tested
-- `tests/`: pytest with `pytest-homeassistant-custom-component`
+- `tests/`: pytest with `pytest-homeassistant-custom-component`. The room fixture defaults
+  to Learn only; anything about holding, handing over or letting go of the TRV must also be
+  tested with `learn_only=False`, the way the rooms really run.
 - `.github/workflows/`: Hassfest, HACS validation, Ruff, pytest
 
 ## Before committing

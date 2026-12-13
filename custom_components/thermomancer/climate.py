@@ -67,7 +67,7 @@ class RoomThermostat(RoomEntity, ClimateEntity):
     """Follows the room's weekly schedule; drives the valve only when allowed.
 
     Off doesn't switch anything off: it holds the room at its lowest comfort
-    temperature, and Heat brings back the previous target.
+    temperature, and Heat goes back to the schedule.
     """
 
     _attr_name = None
@@ -179,7 +179,6 @@ class RoomThermostat(RoomEntity, ClimateEntity):
             "seance_planned_start": room.seance_start.isoformat()
             if room.seance_planned and room.seance_start
             else None,
-            "resume_target": room.resume_target,
             "control_stopped": room.control_stopped,
             "control_active": room.control_active,
             "blocked_reason": room.control_blocked(),
@@ -195,12 +194,7 @@ class RoomThermostat(RoomEntity, ClimateEntity):
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Heat, or off: hold the lowest comfort temperature. The TRV is never switched off."""
-        try:
-            await self.room.async_set_hvac(hvac_mode == HVACMode.HEAT)
-        except ValueError as err:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key=str(err)
-            ) from err
+        await self.room.async_set_hvac(hvac_mode == HVACMode.HEAT)
 
     async def async_turn_on(self) -> None:
         """Heat."""
@@ -222,7 +216,6 @@ class RoomThermostat(RoomEntity, ClimateEntity):
     async def _heat_at(self, temperature: float) -> None:
         room = self.room
         if not room.hvac_on:
-            room.resume_target = None
             if not room.learn_only:
                 await self.async_set_hvac_mode(HVACMode.HEAT)
             else:

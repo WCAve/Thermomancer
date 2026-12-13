@@ -24,10 +24,14 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
-from .model import DT_HOURS, GATE_RMSE_3H, H1, H3, STEP_SECONDS, ModelFit
+from .model import DT_HOURS, GATE_RMSE_3H, H1, H3, STEP_SECONDS, T_REF, ModelFit
 
-KEEP_SECONDS = 7 * 24 * 3600
 GATE_DAYS = 7.0
+# Keep a little more than the gate's week, so a full week can actually be seen.
+KEEP_SECONDS = GATE_DAYS * 86400 + 3600
+# The gate also needs this many 3-hour scores in that week: about half of all the
+# 5-minute steps, so a few scores a week apart (after an outage, say) don't pass.
+GATE_MIN_SCORED_3H = 1000
 # Steps of history kept for replays: 3 hours plus one.
 BUFFER_STEPS = H3 + 1
 # Minutes needed in a step before it counts.
@@ -75,13 +79,15 @@ class ShadowStats:
     persistence_3h: float | None
     scored_1h: int
     scored_3h: int
-    days: float
+    days: float  # span of the scores, rounded for display
+    seconds: float = 0.0  # the same span, exact
 
     @property
     def passed(self) -> bool:
         """A week scored, within ±0.3 °C at 3 hours, and better than persistence."""
         return (
-            self.days >= GATE_DAYS
+            self.seconds >= GATE_DAYS * 86400
+            and self.scored_3h >= GATE_MIN_SCORED_3H
             and self.rmse_3h is not None
             and self.persistence_3h is not None
             and self.rmse_3h <= GATE_RMSE_3H
@@ -221,7 +227,7 @@ class ShadowScorer:
             sq = [((e[4] if baseline else e[2]) - e[3]) ** 2 for e in errors if e[1] == horizon]
             return round(math.sqrt(sum(sq) / len(sq)), 3) if sq else None
 
-        days = (errors[-1][0] - errors[0][0]) / 86400 if len(errors) > 1 else 0.0
+        seconds = errors[-1][0] - errors[0][0] if len(errors) > 1 else 0.0
         return ShadowStats(
             rmse_1h=rmse(H1, False),
             rmse_3h=rmse(H3, False),
@@ -229,7 +235,8 @@ class ShadowScorer:
             persistence_3h=rmse(H3, True),
             scored_1h=sum(1 for e in errors if e[1] == H1),
             scored_3h=sum(1 for e in errors if e[1] == H3),
-            days=round(days, 2),
+            days=round(seconds / 86400, 2),
+            seconds=seconds,
         )
 
     # ------------------------------------------------------------- live forecast
@@ -252,8 +259,12 @@ class ShadowScorer:
         assert recent[-1].t_rad is not None and recent[0].t_rad is not None
         slope = (recent[-1].t_rad - recent[0].t_rad) / hours
         gaps = [o.t_rad - o.t_room for o in recent]  # type: ignore[operator]
-        u = (slope + f * sum(gaps) / len(gaps) - g) / e
-        return min(1.0, max(0.0, u))
+        out = recent[-1].t_out if recent[-1].t_out is not None else fit.default_outdoor
+        gain = e + (fit.coefficients.get("w", 0.0) * (T_REF - out) if out is not None else 0.0)
+        if gain <= 0:
+            return None
+        # The share of a fully open valve's heat, then the opening that gives it.
+        return fit.valve_for((slope + f * sum(gaps) / len(gaps) - g) / gain)
 
 
 def forecast(

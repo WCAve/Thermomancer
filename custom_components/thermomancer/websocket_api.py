@@ -169,6 +169,24 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
     }
 
 
+# Every open card and panel asks for the rooms every minute; the sample counts only
+# need to be about right, so the database is counted at most this often.
+COUNT_EVERY = 600
+_COUNTS = f"{DOMAIN}_sample_counts"
+
+
+async def _counts(hass: HomeAssistant, data) -> dict[str, int]:
+    cached = hass.data.get(_COUNTS)
+    if cached is not None and time.monotonic() - cached[0] < COUNT_EVERY:
+        return cached[1]
+    counts: dict[str, int] = {}
+    if data.store is not None:
+        for room in data.rooms.values():
+            counts[room.id] = await hass.async_add_executor_job(data.store.count, room.id)
+    hass.data[_COUNTS] = (time.monotonic(), counts)
+    return counts
+
+
 @websocket_api.websocket_command({vol.Required("type"): "thermomancer/rooms"})
 @websocket_api.async_response
 async def ws_rooms(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -178,11 +196,7 @@ async def ws_rooms(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         connection.send_result(msg["id"], {"rooms": [], "database": None})
         return
     rooms = [room_summary(hass, room) for room in data.rooms.values()]
-    store = data.store
-    counts = {}
-    if store is not None:
-        for room in data.rooms.values():
-            counts[room.id] = await hass.async_add_executor_job(store.count, room.id)
+    counts = await _counts(hass, data)
     path = hass.config.path(STORAGE_DIR, DB_FILENAME)
     size = await hass.async_add_executor_job(
         lambda: os.path.getsize(path) if os.path.exists(path) else 0
@@ -190,10 +204,6 @@ async def ws_rooms(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
     for summary in rooms:
         summary["samples"] = counts.get(summary["id"], 0)
     connection.send_result(msg["id"], {"rooms": rooms, "database": {"path": path, "bytes": size}})
-
-
-def _size(path: str) -> int:
-    return os.path.getsize(path) if os.path.exists(path) else 0
 
 
 def _room(hass: HomeAssistant, connection, msg: dict[str, Any]) -> tuple[Any, Room] | None:

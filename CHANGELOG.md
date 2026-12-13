@@ -6,6 +6,53 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
+### Changed
+
+- **Letting go of a TRV means frost protection.** Whenever Thermomancer lets go of a TRV in
+  a room it heats (shutdown or restart, reload, disable, delete, the watchdog, giving up
+  after outside changes), it leaves the TRV at 7 °C with the valve shut, instead of putting
+  back the settings it had before. Only *Learn only* rooms get the TRV's own settings back.
+- **Outside changes are put right.** Something else changing a held TRV (a reboot after a
+  battery change, a glitch) no longer stops the séance or heating: Thermomancer puts its
+  own settings back and tells you. After three within an hour it stops and leaves frost
+  protection until you press Heat or Off.
+- **A séance and heating control hand the TRV to each other directly**, without putting it
+  back in between.
+- **Heat after Off follows the schedule** (or a temperature you set by hand that is still
+  running), instead of the target from when you pressed Off.
+- **The model knows more about real radiators.** It learns the valve curve (small openings
+  give most of the heat) and, when it predicts better, that the building's water is hotter
+  when it's colder outside. Heat loss to outside no longer collapses to zero. The model is
+  refined on 3-hour forecasts, kept only when that validates better, and ignores sudden
+  sensor jumps. On the recordings so far this brings the living room and the bathroom from
+  worse than "the temperature stays the same" to better.
+- **A model that can't say how the valve heats the room isn't used** (no forecasts, no
+  warm-up times); it shows as needing data.
+- **Faster PI controller that remembers.** It makes up a lasting shortfall about twice as
+  fast, keeps what it learned across restarts and séances, and doesn't wind up behind an
+  open window or other safety rule.
+- **Forecast sensors under heating control** show what control will actually do (the plan,
+  or the PI controller), not the valve held for 3 hours.
+- **Open-window detection pauses while the air conditioner runs**, so its cooling is learned
+  instead of mistaken for an open window.
+- **The séance keeps a 0.3 °C margin inside the comfort band**, so the valve doesn't flip
+  every minute at the edge.
+
+### Fixed
+
+- Disabling, reloading or deleting Thermomancer during a séance could leave the TRV held,
+  because heating control took it again while Thermomancer unloaded.
+- A valve write still on its way when the watchdog or shutdown let go could land afterwards.
+- Starting a séance could collide with the minute tick and be refused.
+- The one-week shadow check could pass on a rounding effect, or on a handful of scores; it
+  now needs a full week and at least 1,000 3-hour scores.
+- CSV exports wrote every timestamp as `1.797e+09`.
+- After a window closed, heating waited up to 5 minutes; it now resumes the same minute.
+- The TRV-unavailable check now watches the closing-degree entity too.
+- The dashboard counts the database at most every 10 minutes instead of every minute.
+
 ## [0.8.1] - 2026-12-13
 
 ### Fixed

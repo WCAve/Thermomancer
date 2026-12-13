@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -129,6 +129,7 @@ class PlanInput:
     p_kw: float
     targets: Sequence[float]  # one per step, HORIZON_STEPS long
     previous: Sequence[float] = ()  # last plan's block levels, for a warm start
+    previous_age_steps: int = 0  # how many 5-minute steps ago that plan was made
 
 
 @dataclass(frozen=True)
@@ -171,7 +172,12 @@ def plan(fit: ModelFit, inp: PlanInput) -> Plan:
     """Pick valve levels for the next 6 hours. CPU-bound: run in the executor."""
     n_blocks = HORIZON_STEPS // BLOCK_STEPS
     if len(inp.previous) == n_blocks:
-        blocks = [*inp.previous[1:], inp.previous[-1]]
+        # Start from the last plan, moved on by the time since it was made.
+        shift = max(0, inp.previous_age_steps)
+        blocks = [
+            float(inp.previous[min(n_blocks - 1, (shift + b * BLOCK_STEPS) // BLOCK_STEPS)])
+            for b in range(n_blocks)
+        ]
     else:
         blocks = [0.0] * n_blocks
     best, _ = _rollout(fit, inp, blocks)
@@ -196,10 +202,16 @@ def plan(fit: ModelFit, inp: PlanInput) -> Plan:
 
 @dataclass
 class PIController:
-    """Proportional-integral control on the room temperature, in valve percent."""
+    """Proportional-integral control on the room temperature, in valve percent.
+
+    The integral ends up holding the valve opening the room needs to stay at its target
+    (its heat loss), so it is kept across restarts and séances rather than learned anew
+    each time. With an integral time of 2.5 hours (kp / ki) a lasting shortfall is made
+    up within a few hours instead of most of a day.
+    """
 
     kp: float = 40.0  # % per °C below target
-    ki: float = 8.0  # % per °C·hour
+    ki: float = 16.0  # % per °C·hour
     feed_forward: float = 50.0  # % less per kW of other heat
     integral: float = 0.0
 
@@ -207,8 +219,11 @@ class PIController:
         """New valve percentage after `minutes` minutes."""
         error = target - t_room
         raw = self.kp * error + self.integral - self.feed_forward * p_kw
-        # Anti-windup: only integrate when not pushing against a limit.
-        if 0.0 < raw < 100.0 or (raw <= 0.0 < error) or (raw >= 100.0 > 0 > error):
+        # Anti-windup: only integrate when not pushing against a limit, or when the
+        # error points away from it.
+        at_floor = raw <= 0.0
+        at_ceiling = raw >= 100.0
+        if not (at_floor or at_ceiling) or (at_floor and error > 0) or (at_ceiling and error < 0):
             self.integral += self.ki * error * minutes / 60
             self.integral = min(100.0, max(-50.0, self.integral))
         return min(100.0, max(0.0, self.kp * error + self.integral - self.feed_forward * p_kw))
@@ -247,3 +262,27 @@ def targets(
 ) -> list[float]:
     """Target temperature for each of the next steps."""
     return [target_at(start + timedelta(seconds=STEP_SECONDS * (k + 1))) for k in range(steps)]
+
+
+def forecast_pi(
+    fit: ModelFit,
+    pi: PIController,
+    t_room: float,
+    t_rad: float,
+    t_out: float | None,
+    p_kw: float,
+    goals: Sequence[float],
+) -> list[float]:
+    """Room temperature per step ahead with the PI controller doing what it will do.
+
+    The controller is copied, so the real one isn't touched. One entry per target.
+    """
+    pi = replace(pi)
+    out = []
+    for target in goals:
+        u = pi.update(target, t_room, p_kw, STEP_SECONDS / 60) / 100
+        t_room, t_rad = fit.step(t_room, t_rad, u, t_out, p_kw)
+        if not math.isfinite(t_room):
+            break
+        out.append(t_room)
+    return out

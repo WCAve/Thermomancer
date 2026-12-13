@@ -23,7 +23,7 @@ Formula-based thermostats (TPI, PID) work with one or two tuned coefficients. Th
 
 ## Planned features
 
-- **Learned thermal model per room.** A small grey-box model with two nodes, room air and radiator. It is updated continuously with a Kalman filter and refitted nightly.
+- **Learned thermal model per room.** A small grey-box model with two nodes, room air and radiator, refitted every night and after every séance.
 - **Predictive control.** It plans valve openings for the next few hours, so it stops heating before the room reaches its setpoint instead of after. A simple PI controller takes over whenever the model isn't trusted.
 - **An air conditioner.** Pick it per room, with its compressor frequency, power and defrost sensor if it has them. Thermomancer records when it heats or cools (fan only doesn't count), leaves defrosts out of learning, and adds heating and cooling terms to the model once they have proven themselves on held-out data. It never switches the unit.
 - **Other heat sources.** Power plugs (PCs, heaters) and the outdoor temperature go into the model.
@@ -52,12 +52,12 @@ Then press **Plan séance** (or **Start séance now**). A planned séance waits 
 
 1. At the start, Thermomancer takes over the TRV and drives the valve itself (see **How Thermomancer holds a TRV** below), heating control pausing meanwhile.
 2. It runs a sequence of valve steps (shut, partly open, fully open) of 30 minutes to 2 hours each, never letting the room go below *Never colder than* or above *Never warmer than*. An open window closes the valve. The steps are random, so the model sees varied changes, but they aim at what the model is still short of: about three steps in four go to the kind of data that's furthest behind (weighted by how many hours are missing), last at least 45 minutes so they count, and stop being favoured once the séance has made up the shortfall. With nothing missing, every step is equally likely. The panel shows what the current step is gathering and what's still short.
-3. Before you're back, it opens the valve fully until the room reaches *Temperature when you're back*. Then it puts the TRV back exactly as it was and heating control takes over again. Until the model has passed its accuracy check, reheating starts 3 hours early (configurable per room). After that, Thermomancer works out the lead time itself (see below).
+3. Before you're back, it opens the valve fully until the room reaches *Temperature when you're back*. Then heating control takes the room over again, straight from the séance. Until the model has passed its accuracy check, reheating starts 3 hours early (configurable per room). After that, Thermomancer works out the lead time itself (see below).
 
-The séance stops early, and puts the TRV back, if you switch it off, the room sensor stops reporting for an hour, or something else moves the valve or switches the TRV off. If Home Assistant restarts or Thermomancer reloads while one is running, the TRV is put back for the restart and the séance resumes by itself once the TRV, the room sensor and the first model fit are back, aiming at the data still missing and the same *Back by* time. It gives up, and says so, if *Back by* has passed, there's no longer time for 30 minutes of experiments plus the reheat, or the TRV or sensor doesn't come back within 30 minutes. Switching the séance off yourself never resumes.
+The séance stops early if you switch it off or the room sensor stops reporting for an hour; heating control then carries on. If something else moves the valve, changes the TRV's setpoint or switches it off, Thermomancer puts its own settings back and tells you; after three times within an hour it stops and leaves the radiator in frost protection (see **When Thermomancer lets go** below). If Home Assistant restarts or Thermomancer reloads while one is running, the TRV goes to frost protection for the restart and the séance resumes by itself once the TRV, the room sensor and the first model fit are back, aiming at the data still missing and the same *Back by* time. It gives up, and says so, if *Back by* has passed, there's no longer time for 30 minutes of experiments plus the reheat, or the TRV or sensor doesn't come back within 30 minutes. Switching the séance off yourself never resumes.
 
 > [!IMPORTANT]
-> Thermomancer never controls other thermostat integrations. Disable Versatile Thermostat, Better Thermostat or similar for a room before starting a séance there, or they will fight over the valve (Thermomancer then stops the séance). You get a notification every time a séance ends.
+> Thermomancer never controls other thermostat integrations. Disable Versatile Thermostat, Better Thermostat or similar for a room before starting a séance there, or they will fight over the valve (Thermomancer then stops after three corrections). You get a notification every time a séance ends.
 
 ## Learning
 
@@ -65,6 +65,10 @@ After every séance, every night at 03:17, and whenever you press **Learn now**,
 
 - the room warms from the radiator and from other heat sources, and loses heat to the outside;
 - the radiator warms with the valve opening and gives its heat to the room.
+
+Two things about real radiators are built in. A radiator valve passes most of its water in the first part of its travel, so the model learns a valve curve: how much of a fully open valve's heat 10%, 20% or 35% give. And a building boiler usually sends hotter water when it's colder outside, so the heat a fully open valve brings may depend on the outdoor temperature; that part is only used when it predicts better on held-out data. The heat lost to outside is gently pulled towards a plausible value, because in winter the outdoor temperature changes too little to tell it apart from other steady losses.
+
+The model is first fitted on 5-minute changes, then refined on what it is judged by: rolled forward for 3 hours from many starting points, its errors against what really happened are made as small as possible. The refinement, too, is only kept when it predicts better on held-out data. A model that can't yet say how the valve heats the room (only data with the valve shut, say) isn't used for anything.
 
 The radiator part needs the real valve position. That is known whenever Thermomancer holds the valve: during a séance, and all the time it heats the room. In a room set to *Learn only*, the TRV moves its valve internally and nobody knows where it is, so only séances teach the radiator part there. Every recorded minute still helps with the room part.
 
@@ -80,14 +84,14 @@ The model is then tested on data it hasn't seen: the hours with a known valve ar
 | **Heat loss** | Watts lost to the outside per °C of difference. Only known when a heat source with a power sensor (such as a PC plug) varied during the recordings. |
 | **Cooling time constant** | Hours for the room to cover 63% of the gap to the outdoor temperature with the heating off. |
 | **Learn now** | Refit the model straight away. |
-| **Predicted temperature in 1 hour / 3 hours** | The model's forecast from now, with the current heating effort held. |
+| **Predicted temperature in 1 hour / 3 hours** | The model's forecast from now. While Thermomancer heats the room: with heating control doing what it will do (its plan, or the PI controller). Otherwise with the current heating effort held. |
 | **Shadow error** | How far off 3-hour predictions were over the last 7 days (attributes: 1-hour error, the "stays the same" baseline and whether the shadow check passed). |
 
 Once 3-hour predictions on unseen séances are within ±0.3 °C, and better than "stays the same", the model has passed its accuracy check. Séances then start reheating based on the model instead of the fixed 3 hours. The lead is the predicted warm-up from the bottom of the comfort band, plus 20% and 15 minutes, kept between 1 and 6 hours. You get a notification after every séance with what it learned. The diagnostics download on the integration page contains everything too.
 
 ## Shadow mode
 
-Every 5 minutes, Thermomancer replays its model over the last 1 and 3 hours, using the inputs that really occurred, and compares the result with the room temperature now. When the valve position is known (during a séance, or later when Thermomancer controls the room), the whole model is tested. Otherwise the TRV moved its valve by itself, so the measured radiator temperature is fed in and only the room part is tested. A week of 3-hour errors within ±0.3 °C, better than "stays the same", passes the shadow check that the predictive planner waits for.
+Every 5 minutes, Thermomancer replays its model over the last 1 and 3 hours, using the inputs that really occurred, and compares the result with the room temperature now. When the valve position is known (during a séance, or later when Thermomancer controls the room), the whole model is tested. Otherwise the TRV moved its valve by itself, so the measured radiator temperature is fed in and only the room part is tested. A full week of 3-hour errors (at least 1,000 of them) within ±0.3 °C, better than "stays the same", passes the shadow check that the predictive planner waits for.
 
 ## Heating
 
@@ -104,7 +108,7 @@ data:
     - {time: "22:30", preset: eco}
 ```
 
-Thermomancer heats every room by default. It takes a snapshot of the TRV, as a séance does, and controls the valve from your room sensor right away with a PI controller (which eases off when other heat sources are on). Once the room's model has passed a week of shadow mode (see **Shadow error**) and its confidence is at least 60%, the predictive planner takes over: it plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting.
+Thermomancer heats every room by default. It controls the valve from your room sensor right away with a PI controller (which eases off when other heat sources are on). The PI controller remembers what the room needs to hold its temperature, across restarts and séances, and sits out while a safety rule holds the valve, so it doesn't overshoot after a window closes. Once the room's model has passed a week of shadow mode (see **Shadow error**) and its confidence is at least 60%, the predictive planner takes over: it plans the valve every 5 minutes for the next 6 hours, so the room reaches the next comfort period on time without overshooting.
 
 ### How Thermomancer holds a TRV
 
@@ -120,11 +124,15 @@ A valve change that doesn't get through (a Zigbee timeout, a TRV that's asleep) 
 
 ### Learn only
 
-To leave a room's TRV to its own thermostat, switch on *Learn only* in the room's settings (Settings → Devices & services → Thermomancer → the room → Reconfigure). Thermomancer then puts the TRV back as it was and keeps recording and learning, but moves nothing; the thermostat shows why (`blocked_reason: learn_only`). Heat, Off and the target you set are remembered for when you switch Learn only off again. Séances you start still run.
+To leave a room's TRV to its own thermostat, switch on *Learn only* in the room's settings (Settings → Devices & services → Thermomancer → the room → Reconfigure). Thermomancer then gives the TRV its own settings back (as they were before Thermomancer first took it over) and keeps recording and learning, but moves nothing; the thermostat shows why (`blocked_reason: learn_only`). Heat, Off and the target you set are remembered for when you switch Learn only off again. Séances you start still run.
 
-**Heat** follows the schedule. **Off** doesn't switch anything off: it holds the room at its *Never colder than* temperature, and Heat brings back the target you had. Thermomancer never sends "off" to a TRV, anywhere: Sonoff TRVZBs ignore valve positions after that and may start heating on their own. Where it would have to (a TRV that was off before a séance), it turns the TRV down to its lowest setpoint instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off in the room's settings, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Any outside change to the valve, the opening degree or the TRV's setpoint (someone turning its knob), or switching the TRV off, stops control and puts the TRV back; press Heat or Off to start it again. A séance takes precedence; control resumes when it ends.
+**Heat** follows the schedule. **Off** doesn't switch anything off: it holds the room at its *Never colder than* temperature, and Heat goes back to the schedule (or to a temperature you set by hand that is still running). Thermomancer never sends "off" to a TRV, anywhere: Sonoff TRVZBs ignore valve positions after that and may start heating on their own. Where it would have to (a TRV that was off before a séance), it turns the TRV down to its lowest setpoint instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, and a room sensor that stops reporting holds the valve at 30%. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off in the room's settings, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Detection pauses while an air conditioner in the room heats or cools, and for 15 minutes after, because its cooling drops the room just as fast. Any outside change to the valve, the opening degree or the TRV's setpoint, or switching the TRV off, is put right and you're told; after three within an hour, control stops and leaves the radiator in frost protection until you press Heat or Off. A séance takes precedence; control resumes when it ends.
 
-Two more fallbacks keep a valve from being left where Thermomancer last put it. A watchdog checks every minute that each room's control step still completes; after 10 minutes without one, it puts the TRV back, stops heating that room and notifies you (press Heat or Off to start again). And when Home Assistant shuts down, every TRV is put back as it was and taken over again after the restart. That happens first thing during shutdown, before Home Assistant stops Zigbee, and takes at most 15 seconds; a TRV that doesn't confirm in time is put back as soon as Home Assistant starts again. If Home Assistant crashes or the host goes down, the TRV stays as it was until Home Assistant is back.
+### When Thermomancer lets go
+
+Whenever Thermomancer lets go of a TRV in a room it heats, it leaves it in **frost protection**: the TRV's setpoint at 7 °C, opening and closing degree at 100%, so the valve is shut unless the TRV's own sensor drops below 7 °C. That happens when Home Assistant shuts down or restarts (Thermomancer takes the room again right after), when you disable, reload or delete Thermomancer, when the watchdog trips, and when it stops after repeated outside changes. A TRV is never left at a random opening with nothing controlling it. Only a room set to *Learn only* gets the TRV's own settings back, because there the TRV is meant to regulate the room.
+
+A watchdog checks every minute that each room's control step still completes; after 10 minutes without one, it lets go, stops heating that room and notifies you (press Heat or Off to start again). At shutdown the hand-back happens first thing, before Home Assistant stops Zigbee, and takes at most 15 seconds; a TRV that doesn't confirm in time is handled as soon as Home Assistant starts again. Once a room starts letting go, no valve change still on its way can land. If Home Assistant crashes or the host goes down, the TRV stays as it was until Home Assistant is back.
 
 ### Starting over
 

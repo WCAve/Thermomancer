@@ -109,9 +109,11 @@ def to_csv(rows: Sequence[Row]) -> str:
     head = "ts,t_room,t_radiator,t_outdoor,valve,heat_power,window_open,mode"
     lines = [head + (",airco_dir,airco_power,airco_hz,airco_defrost" if airco else "")]
     for r in rows:
-        vals = [r.ts, r.t_room, r.t_radiator, r.t_outdoor, r.valve, r.heat_power]
+        vals = [r.t_room, r.t_radiator, r.t_outdoor, r.valve, r.heat_power]
+        # The timestamp in full: "%g" would turn it into 1.797e+09.
         line = (
-            ",".join("" if v is None else f"{v:g}" for v in vals)
+            f"{r.ts:.0f},"
+            + ",".join("" if v is None else f"{v:g}" for v in vals)
             + f",{int(r.window_open)},{r.mode}"
         )
         if airco:

@@ -39,7 +39,7 @@ async def test_trv_issue_after_30_minutes(hass: HomeAssistant, freezer) -> None:
 async def test_drift_issue_and_notification(hass: HomeAssistant, freezer) -> None:
     entry, room_id, _ = await setup(hass)
     room = entry.runtime_data.rooms[room_id]
-    room.model = ModelFit(coefficients={"a": 0.1}, status="fitted", rmse_3h=0.15)
+    room.model = ModelFit(coefficients={"a": 0.1, "e": 10.0}, status="fitted", rmse_3h=0.15)
     base = dt_util.now().timestamp()
     for i in range(60):
         room.shadow.errors.append((base - 3600 + i * 60, 36, 21.6, 21.0, 21.5))  # 0.6 °C off
@@ -62,7 +62,7 @@ async def test_unload_clears_issues(hass: HomeAssistant, freezer) -> None:
 async def _drifted(hass: HomeAssistant, freezer):
     entry, room_id, _ = await setup(hass, learn_only=False)
     room = entry.runtime_data.rooms[room_id]
-    room.model = ModelFit(coefficients={"a": 0.1}, status="fitted", rmse_3h=0.15)
+    room.model = ModelFit(coefficients={"a": 0.1, "e": 10.0}, status="fitted", rmse_3h=0.15)
     base = dt_util.now().timestamp()
     for i in range(60):
         room.shadow.errors.append((base - 3600 + i * 60, 36, 21.6, 21.0, 21.5))

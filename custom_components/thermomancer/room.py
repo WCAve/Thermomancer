@@ -69,6 +69,7 @@ from .controller import (
     SafetyInput,
     Schedule,
     apply_safety,
+    forecast_pi,
     plan,
     targets,
 )
@@ -82,7 +83,7 @@ from .health import (
     HealthInput,
     evaluate,
 )
-from .model import H1, H3, ModelFit
+from .model import H1, H3, STEP_SECONDS, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
 from .shadow import ShadowScorer, forecast
 from .store import Sample
@@ -100,9 +101,15 @@ WATCHDOG_AFTER = timedelta(minutes=10)
 RESTORE_TIMEOUT = 20
 # Home Assistant gives all shutdown jobs 20 seconds together; stay inside that.
 SHUTDOWN_RESTORE_TIMEOUT = 15
+# An outside change to the TRV is put right; this many within CONFLICT_WINDOW and
+# Thermomancer gives up and leaves the room in frost protection.
+CONFLICT_LIMIT = 3
+CONFLICT_WINDOW = timedelta(hours=1)
 # After a restart, how long a séance that was running waits for the TRV, the room sensor
 # and the first model fit before it gives up on resuming.
 RESUME_WAIT = timedelta(minutes=30)
+# Open-window detection pauses this long after the air conditioner last ran.
+AIRCO_WINDOW_PAUSE = timedelta(minutes=15)
 # Give the TRV this long to report a value we wrote before checking for conflicts.
 WRITE_SETTLE = timedelta(minutes=3)
 # Séance suggestions: only once a room has recorded this long, and at most this often.
@@ -217,7 +224,11 @@ class Room:
         self._resume_since: datetime | None = None
         self.planner: SeancePlanner | None = None
         self.decision: Decision | None = None
-        self.snapshot: dict[str, Any] | None = None
+        # Who holds the TRV ("seance" or "control"), persisted so a restart lets go of it.
+        self.held_by: str | None = None
+        # The TRV's own settings from before Thermomancer first held it. Only a Learn only
+        # room gets them back; a room Thermomancer heats goes to frost protection.
+        self.trv_own: dict[str, Any] | None = None
         self.readings: Readings | None = None
         self.seance_minutes = 0
         self.model: ModelFit | None = None
@@ -230,11 +241,15 @@ class Room:
         # Heat follows the schedule; "off" holds the room at comfort_min. The
         # TRV itself is never switched off (Sonoff TRVZBs misbehave after that).
         self.hvac_on = True
-        self.resume_target: float | None = None
-        # Set when control stopped itself (an outside change); cleared by the user.
+        # Set when control stopped itself (repeated outside changes, the watchdog);
+        # cleared by the user pressing Heat or Off.
         self.control_stopped: str | None = None
-        # A snapshot that still has to be put back (after a restart or a failed restore).
+        # Letting go of the TRV still has to land (after a restart or a failed write).
         self.restore_pending = False
+        # While letting go, no valve write may slip in.
+        self._releasing = False
+        # When outside changes to the TRV were put right (see CONFLICT_LIMIT).
+        self._conflicts: list[datetime] = []
         self._restore_failures = 0
         self.schedule = Schedule()
         self.override_target: float | None = None
@@ -244,6 +259,9 @@ class Room:
         self.safety_rule: str | None = None
         self._pi = PIController()
         self._last_control: datetime | None = None
+        # The controller's last wish before the safety rules, reused between plans.
+        self._wish: float | None = None
+        self._plan_made_at: datetime | None = None
         self._force_replan = False
         # Séance suggestion from data coverage, and when it was last notified.
         self.seance_suggestion: str | None = None
@@ -252,6 +270,7 @@ class Room:
         self.issues: set[str] = set()
         self._trv_missing_since: datetime | None = None
         self._airco_since: dict[str, datetime] = {}
+        self._airco_quiet_until: datetime | None = None
         # Called after a séance ends, so the integration can learn from it.
         self.on_seance_end: Callable[[], None] | None = None
         self._last_written: float | None = None
@@ -293,14 +312,22 @@ class Room:
     @property
     def owner(self) -> str | None:
         """Who holds the valve: "seance", "control" or nobody."""
-        if self.snapshot is None:
-            return None
-        return self.snapshot.get("owner", "seance")
+        return self.held_by
 
     @property
     def last_written(self) -> float | None:
         """The valve opening Thermomancer last wrote, if it holds the valve."""
         return self._last_written
+
+    @property
+    def pi_integral(self) -> float:
+        """The PI controller's integral, kept across restarts."""
+        return round(self._pi.integral, 3)
+
+    def restore_pi(self, integral: Any) -> None:
+        """Pick the PI controller's integral up again after a restart."""
+        if isinstance(integral, (int, float)) and math.isfinite(integral):
+            self._pi.integral = float(integral)
 
     @property
     def control_active(self) -> bool:
@@ -447,14 +474,32 @@ class Room:
         if fit is None or not fit.usable or r.t_room is None or r.t_radiator is None:
             self.forecast_1h = self.forecast_3h = None
             return
+        p_kw = (r.heat_power or 0.0) / 1000
+        if self.control_active and (path := self._control_forecast(now, r, fit, p_kw)):
+            # What heating control will actually do: the plan, or the PI controller.
+            self.forecast_1h = path[H1 - 1] if len(path) >= H1 else None
+            self.forecast_3h = path[H3 - 1] if len(path) >= H3 else None
+            return
+        # A séance, or the TRV regulating by itself: the heating effort held.
         u = known_valve / 100 if known_valve is not None else self.shadow.heating_effort(fit)
         if u is None:
             self.forecast_1h = self.forecast_3h = None
             return
-        p_kw = (r.heat_power or 0.0) / 1000
         args = (fit, r.t_room, r.t_radiator, u, r.t_outdoor, p_kw)
         self.forecast_1h = forecast(*args, H1, r.p_air)
         self.forecast_3h = forecast(*args, H3, r.p_air)
+
+    def _control_forecast(
+        self, now: datetime, r: Readings, fit: ModelFit, p_kw: float
+    ) -> list[float]:
+        """Room temperature per 5-minute step ahead under heating control."""
+        assert r.t_room is not None and r.t_radiator is not None
+        plan_ = self.control_plan
+        if plan_ is not None and self._plan_made_at is not None:
+            age = max(0, int((now - self._plan_made_at).total_seconds() // STEP_SECONDS))
+            return list(plan_.temperatures[age:])
+        goals = targets(now, self.target_at, H3)
+        return forecast_pi(fit, self._pi, r.t_room, r.t_radiator, r.t_outdoor, p_kw, goals)
 
     # ----------------------------------------------------------------- readings
 
@@ -463,17 +508,17 @@ class Room:
         """True when the valve is driven through the closing degree (TRV held at 7 °C)."""
         return self.valve_closing is not None
 
-    def _hold_setpoint(self) -> float:
-        """The TRV setpoint while Thermomancer holds the valve."""
-        if not self.steers_closing:
-            return TRV_SEANCE_SETPOINT
+    def _frost_setpoint(self) -> float:
+        """The TRV's frost backstop: 7 °C, or its lowest setpoint if that is higher."""
         trv = self.hass.states.get(self.trv)
         low = trv.attributes.get("min_temp") if trv is not None else None
-        return (
-            max(TRV_FROST_BACKSTOP, float(low))
-            if isinstance(low, (int, float))
-            else (TRV_FROST_BACKSTOP)
-        )
+        if isinstance(low, (int, float)):
+            return max(TRV_FROST_BACKSTOP, float(low))
+        return TRV_FROST_BACKSTOP
+
+    def _hold_setpoint(self) -> float:
+        """The TRV setpoint while Thermomancer holds the valve."""
+        return self._frost_setpoint() if self.steers_closing else TRV_SEANCE_SETPOINT
 
     def valve_position(self) -> float | None:
         """Where the valve is, as far as Thermomancer drives it.
@@ -567,11 +612,7 @@ class Room:
         if self.seance_resume and self.planner is None and await self._try_resume(now):
             return
         async with self._busy:
-            r = self.read(now)
-            if self.window_detection and not r.room_stale:
-                detected = self.window_detector.update(now.timestamp(), r.t_room)
-                if detected:
-                    r = replace(r, window_open=True, window_detected=True)
+            r = self._detect_window(now, self.read(now))
             self.readings = r
             mode = "observe"
             if self.restore_pending:
@@ -579,14 +620,12 @@ class Room:
             elif self.owner is None and self.control_blocked() is None:
                 # Control that couldn't start yet (devices offline at startup).
                 await self._sync_control()
-            if self.restore_pending:
-                pass
-            elif self.planner is not None:
+            if not self.restore_pending and self.planner is not None:
                 await self._run_seance(now, r)
                 if self.planner is not None:
                     mode = f"seance_{self.planner.phase}"
                     self.seance_minutes += 1
-            elif self.control_active:
+            elif not self.restore_pending and self.control_active:
                 await self._run_control(now, r)
                 if self.control_active:
                     mode = f"control_{self.controller_kind or 'pi'}"
@@ -613,13 +652,32 @@ class Room:
             self.watchdog_tripped = False
             self.notify_listeners()
 
+    def _detect_window(self, now: datetime, r: Readings) -> Readings:
+        """Add an open window that a sudden temperature drop gives away.
+
+        Paused while the air conditioner heats or cools and for a while after: its
+        cooling drops the room as fast as an open window, and those minutes are the
+        data the model needs to learn the air conditioner.
+        """
+        if not self.window_detection or r.room_stale:
+            return r
+        if r.airco_dir:
+            self._airco_quiet_until = now + AIRCO_WINDOW_PAUSE
+        if self._airco_quiet_until is not None and now < self._airco_quiet_until:
+            self.window_detector.reset()
+            return r
+        if self.window_detector.update(now.timestamp(), r.t_room):
+            return replace(r, window_open=True, window_detected=True)
+        return r
+
     async def _run_seance(self, now: datetime, r: Readings) -> None:
         assert self.planner is not None
         if r.room_stale or r.t_room is None:
             await self._end_seance("the room temperature sensor stopped reporting", failed=True)
             return
-        if (conflict := self._conflict(now, r)) is not None:
-            await self._end_seance(conflict, failed=True)
+        if (conflict := self._conflict(now, r)) is not None and await self._handle_conflict(
+            now, conflict
+        ):
             return
         decision = self.decision = self.planner.decide(now, r.t_room, r.window_open)
         if decision.phase is Phase.FINISHED:
@@ -634,7 +692,8 @@ class Room:
         get = self.hass.states.get
         missing = any(
             (st := get(e)) is None or st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-            for e in (self.trv, self.valve_opening)
+            for e in (self.trv, self.valve_opening, self.valve_closing)
+            if e is not None
         )
         if not missing:
             self._trv_missing_since = None
@@ -763,8 +822,9 @@ class Room:
 
     async def _run_control(self, now: datetime, r: Readings) -> None:
         """One minute of control: safety every minute, a new plan every 5."""
-        if (conflict := self._conflict(now, r)) is not None:
-            await self.async_stop_control(conflict)
+        if (conflict := self._conflict(now, r)) is not None and await self._handle_conflict(
+            now, conflict
+        ):
             return
         if (blocked := self.control_blocked()) is not None and blocked != "seance_running":
             await self.async_stop_control(f"heating is no longer allowed ({blocked})")
@@ -776,19 +836,26 @@ class Room:
             frost=FROST_PROTECTION,
             hard_max=HARD_MAX_TEMPERATURE,
         )
+        forced, rule = apply_safety(0.0, safety)
+        self.safety_rule = rule
+        if rule is not None:
+            # A safety rule decides the valve. The controller sits it out (so the PI
+            # doesn't wind up behind an open window) and plans afresh once it lets go.
+            self._force_replan = True
+            await self._write_valve(forced, now)
+            return
         due = (
             self._force_replan
             or self._last_control is None
+            or self._wish is None
             or now - self._last_control >= timedelta(minutes=CONTROL_EVERY_MINUTES)
         )
-        # Between plans, keep going for the last wish (retrying it if its write failed).
-        wish = self._wanted if self._wanted is not None else 0.0
-        if due and r.t_room is not None and not r.room_stale:
-            wish = await self._control_wish(now, r)
+        if due:
+            self._wish = await self._control_wish(now, r)
             self._last_control = now
             self._force_replan = False
-        valve, rule = apply_safety(wish, safety)
-        self.safety_rule = rule
+        # Between plans, keep going for the last wish (retrying it if its write failed).
+        valve, _ = apply_safety(self._wish or 0.0, safety)
         await self._write_valve(valve, now)
 
     async def _control_wish(self, now: datetime, r: Readings) -> float:
@@ -803,6 +870,7 @@ class Room:
             and self.shadow_passed
             and r.t_radiator is not None
         ):
+            made = self._plan_made_at
             inp = PlanInput(
                 t_room=r.t_room,
                 t_rad=r.t_radiator,
@@ -810,6 +878,9 @@ class Room:
                 p_kw=p_kw,
                 targets=targets(now, self.target_at),
                 previous=self.control_plan.blocks if self.control_plan else (),
+                previous_age_steps=0
+                if made is None
+                else max(0, int((now - made).total_seconds() // STEP_SECONDS)),
             )
             try:
                 result = await self.hass.async_add_executor_job(plan, fit, inp)
@@ -817,33 +888,34 @@ class Room:
                 _LOGGER.exception("%s: planning failed, using the PI fallback", self.name)
             else:
                 self.control_plan = result
+                self._plan_made_at = now
                 self.controller_kind = "planner"
                 return float(result.valve)
+        # A long gap (a safety rule, a séance) mustn't turn into one big integral step.
         minutes = (
-            (now - self._last_control).total_seconds() / 60
+            min(CONTROL_EVERY_MINUTES, (now - self._last_control).total_seconds() / 60)
             if self._last_control is not None
             else CONTROL_EVERY_MINUTES
         )
         self.control_plan = None
+        self._plan_made_at = None
         self.controller_kind = "pi"
-        return self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
+        wish = self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
+        self.save_state()  # the PI's integral survives a restart
+        return wish
 
     async def async_set_hvac(self, on: bool) -> None:
-        """Heat (follow the schedule) or off (hold comfort_min). Raises ValueError if not allowed.
+        """Heat (follow the schedule) or off (hold comfort_min).
 
-        Off remembers the target, and Heat brings it back. Either one also restarts
-        control that stopped itself after an outside change.
+        Heat goes back to the schedule, or to a manual temperature that is still running.
+        Either one also restarts control that stopped itself.
         """
         # In Learn only the mode is only remembered: the room heats once Learn only
         # is switched off.
         async with self._busy:
-            if not on and self.hvac_on:
-                self.resume_target = self.current_target
             self.hvac_on = on
             self.control_stopped = None
-            if on and self.resume_target is not None:
-                target, self.resume_target = self.resume_target, None
-                self.set_override(target)
+            self._conflicts.clear()
             self.save_state()
             await self._sync_control()
             self._force_replan = True
@@ -853,22 +925,27 @@ class Room:
 
     async def _sync_control(self) -> None:
         """Take the valve for control, or give it back, to match what's allowed."""
-        want = self.control_blocked() is None
+        want = self.control_blocked() is None and not self._stopping
         if want and self.owner is None and not self.restore_pending and self.devices_ready():
             try:
                 await self._take_over("control")
             except TakeoverFailed:
                 return  # tried again next minute
-            self._pi = PIController()
-            self._last_control = None
-            self.control_plan = None
+            self._control_reset()
             _LOGGER.info("%s: heating control started", self.name)
         elif not want and self.control_active:
-            await self.async_restore()
-            self.control_plan = None
+            await self.async_release()
+            self._control_reset()
             self.controller_kind = None
             self.safety_rule = None
-            _LOGGER.info("%s: heating control handed back", self.name)
+            _LOGGER.info("%s: heating control let go of the TRV", self.name)
+
+    def _control_reset(self) -> None:
+        """Plan afresh. The PI's integral stays: it holds what the room needs."""
+        self._last_control = None
+        self._wish = None
+        self.control_plan = None
+        self._plan_made_at = None
 
     async def async_back_to_pi(self) -> None:
         """The user chose to stop trusting the drifted model for control, from Repairs.
@@ -912,14 +989,32 @@ class Room:
 
     async def async_stop_control(self, reason: str) -> None:
         """Stop heating the room because something went wrong; the user must start it again."""
-        self.control_stopped = reason
+        if not self.learn_only:
+            self.control_stopped = reason
         await self._sync_control()
         self.save_state()
+        self._notify_stopped(reason, self.owner is None)
+
+    def _notify_stopped(self, reason: str, released: bool) -> None:
         self.notify(
-            f"Thermomancer stopped heating {self.name}: {reason}. "
-            "The TRV is back to how it was before. "
+            f"Thermomancer stopped heating {self.name}: {reason}. {self._handback_text(released)} "
             "Press Heat or Off on the room's thermostat to start it again.",
             topic="control",
+        )
+
+    def _handback_text(self, released: bool) -> str:
+        """What happened to the TRV when Thermomancer let go of it, in a sentence."""
+        if self.learn_only:
+            if released:
+                return "The TRV is back on its own settings."
+            return (
+                "The TRV isn't responding yet; Thermomancer keeps trying to put its own "
+                "settings back."
+            )
+        if released:
+            return "The radiator is in frost protection (the TRV at 7 °C, valve shut)."
+        return (
+            "The TRV isn't responding yet; Thermomancer keeps trying to put it in frost protection."
         )
 
     async def async_resume_after_start(self) -> None:
@@ -927,6 +1022,44 @@ class Room:
         async with self._busy:
             if self.control_blocked() is None:
                 await self._sync_control()
+
+    async def _handle_conflict(self, now: datetime, conflict: str) -> bool:
+        """Something else changed the TRV: put Thermomancer's settings back.
+
+        After CONFLICT_LIMIT of these within CONFLICT_WINDOW, something keeps fighting:
+        stop (séance and heating control) and let go of the TRV. Returns True then.
+        """
+        self._conflicts = [t for t in self._conflicts if now - t < CONFLICT_WINDOW] + [now]
+        if len(self._conflicts) >= CONFLICT_LIMIT:
+            self._conflicts.clear()
+            reason = f"{conflict} ({CONFLICT_LIMIT} times within an hour)"
+            _LOGGER.warning("%s: giving up: %s", self.name, reason)
+            if self.planner is not None:
+                if not self.learn_only:
+                    self.control_stopped = reason
+                await self._end_seance(reason, failed=True)
+                if not self.learn_only:
+                    self._notify_stopped(reason, self.owner is None)
+            else:
+                await self.async_stop_control(reason)
+            return True
+        _LOGGER.warning("%s: %s; putting Thermomancer's settings back", self.name, conflict)
+        try:
+            await self._apply_hold()
+        except HomeAssistantError as err:
+            self._write_failed(err, "putting the TRV's settings back")
+        else:
+            self._write_ok()
+        # Write the valve again too, and give the TRV time to report it.
+        self._last_written = None
+        self._last_write_at = now
+        self.notify(
+            f"Something changed {self.name}'s TRV: {conflict}. Thermomancer put its own "
+            f"settings back. If this happens {CONFLICT_LIMIT} times within an hour, it stops "
+            "and leaves the radiator in frost protection.",
+            topic="control",
+        )
+        return False
 
     def _conflict(self, now: datetime, r: Readings) -> str | None:
         trv = self.hass.states.get(self.trv)
@@ -986,6 +1119,10 @@ class Room:
         the next minute instead of breaking the tick; a run of failures is a Repairs issue.
         """
         value = float(max(0, min(100, round(value))))
+        if self.owner is None or self._releasing or self._stopping:
+            # Let go of (or letting go of) the TRV: a write still on its way from a tick
+            # that started earlier must not land on a TRV Thermomancer no longer holds.
+            return
         self._wanted = value
         if self._last_written == value:
             return
@@ -1103,37 +1240,47 @@ class Room:
         """Take over the valve and start experimenting. Returns whether it started.
 
         A resume after a restart is quiet when it can't start yet: it is tried again
-        the next minute.
+        the next minute. Runs under the room's lock, so a minute tick can't take the
+        TRV for heating control halfway through.
         """
-        now = dt_util.now()
+        if self._stopping:
+            return False
+        async with self._busy:
+            started = await self._start_seance(dt_util.now(), resume)
+        self.notify_listeners()
+        if started:
+            await self.async_tick(dt_util.now())
+        return started
+
+    async def _start_seance(self, now: datetime, resume: bool) -> bool:
         if self.planner is not None:
             return False
         if (problem := self.can_start(now)) is not None:
             if not resume:
                 self.notify(f"Séance not started: {problem}.")
-            self.notify_listeners()
             return False
         assert self.back_by is not None
-        if self.control_active:
-            # The séance takes precedence; heating control resumes when it ends.
-            await self.async_restore()
-            self.control_plan = None
-        if self.snapshot is not None or not self.devices_ready():
+        if self.owner == "control" and not self.restore_pending:
+            # The séance takes precedence. Heating control already holds the TRV the
+            # way a séance needs it, so it simply changes hands.
+            self.held_by = "seance"
+            self._control_reset()
+            self.safety_rule = None
+        elif self.owner is not None or self.restore_pending or not self.devices_ready():
             if not resume:
                 self.notify(
-                    "Séance not started: the TRV isn't available, or hasn't been handed back "
-                    "from earlier yet. Try again in a few minutes."
+                    "Séance not started: the TRV isn't available, or Thermomancer is still "
+                    "letting go of it. Try again in a few minutes."
                 )
-            self.notify_listeners()
             return False
-        try:
-            await self._take_over("seance")
-        except TakeoverFailed as err:
-            if not resume:
-                self.notify(f"Séance not started: the TRV didn't accept the settings ({err}).")
-            await self._sync_control()
-            self.notify_listeners()
-            return False
+        else:
+            try:
+                await self._take_over("seance")
+            except TakeoverFailed as err:
+                if not resume:
+                    self.notify(f"Séance not started: the TRV didn't accept the settings ({err}).")
+                await self._sync_control()
+                return False
         self.planner = SeancePlanner(
             SeanceSettings(
                 back_by=self.back_by,
@@ -1146,11 +1293,10 @@ class Room:
             started=now,
         )
         self._last_written = None
+        self._conflicts.clear()
         self.seance_resume = True
         self.save_state()
         _LOGGER.info("%s: séance started, back by %s", self.name, self.back_by)
-        self.notify_listeners()
-        await self.async_tick(now)
         return True
 
     async def _try_resume(self, now: datetime) -> bool:
@@ -1162,7 +1308,7 @@ class Room:
         séance is running again.
         """
         if self.restore_pending or self.owner == "seance":
-            return False  # the TRV hasn't been handed back yet
+            return False  # Thermomancer is still letting go of the TRV
         if self._resume_since is None:
             self._resume_since = now
         problem = None
@@ -1194,47 +1340,65 @@ class Room:
         )
         return True
 
+    def _looks_held(self, temperature: Any) -> bool:
+        """True when a TRV setpoint is one Thermomancer sets, not the TRV's own."""
+        if not isinstance(temperature, (int, float)):
+            return False
+        return any(
+            abs(temperature - mine) <= 0.25
+            for mine in (self._frost_setpoint(), TRV_SEANCE_SETPOINT)
+        )
+
+    def _remember_own_settings(self) -> None:
+        """Keep the TRV's own settings, unless it is already set up by Thermomancer."""
+        get = self.hass.states.get
+        trv = get(self.trv)
+        temperature = trv.attributes.get("temperature") if trv else None
+        if trv is None or self._looks_held(temperature):
+            return
+        self.trv_own = {
+            "trv_hvac_mode": trv.state,
+            "trv_temperature": temperature,
+            "valve_opening": _float(get(self.valve_opening)),
+            "valve_closing": _float(get(self.valve_closing)) if self.valve_closing else None,
+        }
+
     async def _take_over(self, owner: str) -> None:
-        """Snapshot the TRV (persisted first), then set it up for Thermomancer's valve.
+        """Note who holds the TRV (persisted first), then set it up for Thermomancer's valve."""
+        if self.owner is not None:
+            raise RuntimeError("Thermomancer still holds the TRV")
+        if self._stopping:
+            raise TakeoverFailed("Thermomancer is stopping")
+        self._remember_own_settings()
+        self.held_by = owner
+        self.save_state()  # persist before touching anything
+        self._last_written = None
+        self._wanted = None
+        try:
+            await self._apply_hold()
+        except HomeAssistantError as err:
+            # Half taken over is worse than not at all: let go properly.
+            self._write_failed(err, "taking over the TRV")
+            await self.async_release()
+            raise TakeoverFailed(str(err)) from err
+        self._write_ok()
+
+    async def _apply_hold(self) -> None:
+        """Set the TRV up so Thermomancer's valve writes decide the valve.
 
         A TRV with both degrees goes to the 7 °C frost backstop with the opening degree
         at 100; the closing degree then sets the valve. One with only an opening degree
         goes to 30 °C, so it always wants to heat and the opening degree sets the valve.
         """
-        if self.snapshot is not None:
-            raise RuntimeError("the TRV hasn't been handed back yet")
-        get = self.hass.states.get
-        trv = get(self.trv)
-        self.snapshot = {
-            "owner": owner,
-            "trv_hvac_mode": trv.state if trv else None,
-            "trv_temperature": trv.attributes.get("temperature") if trv else None,
-            "valve_opening": _float(get(self.valve_opening)),
-            "valve_closing": _float(get(self.valve_closing)) if self.valve_closing else None,
-        }
-        self.save_state()  # persist before touching anything
-        self._last_written = None
-        self._wanted = None
-        try:
+        await self._call("climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"})
+        self._held_at = self._hold_setpoint()
+        await self._call(
+            "climate", "set_temperature", {"entity_id": self.trv, "temperature": self._held_at}
+        )
+        if self.steers_closing:
             await self._call(
-                "climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": "heat"}
+                "number", "set_value", {"entity_id": self.valve_opening, "value": 100.0}
             )
-            self._held_at = self._hold_setpoint()
-            await self._call(
-                "climate",
-                "set_temperature",
-                {"entity_id": self.trv, "temperature": self._held_at},
-            )
-            if self.steers_closing:
-                await self._call(
-                    "number", "set_value", {"entity_id": self.valve_opening, "value": 100.0}
-                )
-        except HomeAssistantError as err:
-            # Half taken over is worse than not at all: put back what did change.
-            self._write_failed(err, "taking over the TRV")
-            await self.async_restore()
-            raise TakeoverFailed(str(err)) from err
-        self._write_ok()
 
     async def async_stop_seance(self, reason: str = "you stopped it", resume: bool = False) -> None:
         """Stop on request. With `resume` the séance carries on when Thermomancer starts again."""
@@ -1246,20 +1410,25 @@ class Room:
         self.planner = None
         self.decision = None
         self.seance_resume = resume
+        self._last_written = None
+        if (
+            self.owner == "seance"
+            and not self.restore_pending
+            and not self._stopping
+            and self.control_blocked() is None
+        ):
+            # Heating control carries on with the TRV as it is.
+            self.held_by = "control"
+            self._control_reset()
+            back = "Heating control carries on."
+        else:
+            back = self._handback_text(await self.async_release())
         self.save_state()
-        restored = await self.async_restore()
         verb = "paused" if resume else "stopped" if failed else "ended"
-        back = (
-            "The TRV is back to how it was before the séance."
-            if restored
-            else "The TRV isn't responding yet; Thermomancer keeps trying to put it back."
-        )
         again = " It resumes by itself when Thermomancer starts again." if resume else ""
         self.notify(f"Séance {verb}: {reason}. {back}{again}")
         if self.on_seance_end is not None:
             self.on_seance_end()
-        # Hand the room back to heating control.
-        await self._sync_control()
 
     def devices_ready(self) -> bool:
         """True when the TRV and its valve entities are online, so writes can land."""
@@ -1271,14 +1440,31 @@ class Room:
                 return False
         return True
 
-    def _restored(self, snap: dict[str, Any]) -> bool:
-        """Check that the TRV really is as the snapshot says."""
+    def _handback_target(self) -> dict[str, Any]:
+        """How the TRV is left when Thermomancer lets go of it.
+
+        A room Thermomancer heats goes to frost protection: the TRV at its 7 °C backstop
+        with the valve shut, so it only opens by itself when its own sensor drops below
+        that. A Learn only room, where the TRV regulates the room, gets its own settings
+        back.
+        """
+        if self.learn_only and self.trv_own:
+            return self.trv_own
+        return {
+            "trv_hvac_mode": "heat",
+            "trv_temperature": self._frost_setpoint(),
+            "valve_opening": 100.0,
+            "valve_closing": 100.0 if self.steers_closing else None,
+        }
+
+    def _landed(self, target: dict[str, Any]) -> bool:
+        """Check that the TRV really reports what it was set to."""
         get = self.hass.states.get
         for entity_id, key in (
             (self.valve_opening, "valve_opening"),
             (self.valve_closing, "valve_closing"),
         ):
-            want = snap.get(key)
+            want = target.get(key)
             if entity_id is None or want is None:
                 continue
             have = _float(get(entity_id))
@@ -1287,90 +1473,109 @@ class Room:
         trv = get(self.trv)
         if trv is None or trv.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, "off"):
             return False
-        if snap.get("trv_hvac_mode") != "off" and snap.get("trv_temperature") is not None:
+        mode = target.get("trv_hvac_mode")
+        if mode not in (None, "off") and trv.state != mode:
+            return False
+        if mode != "off" and target.get("trv_temperature") is not None:
             have = trv.attributes.get("temperature")
-            if not isinstance(have, (int, float)) or abs(have - snap["trv_temperature"]) > 0.05:
+            if not isinstance(have, (int, float)) or abs(have - target["trv_temperature"]) > 0.05:
                 return False
         return True
 
-    async def async_restore(self) -> bool:
-        """Put the TRV back as it was. Returns False (and keeps the snapshot) if it didn't land.
+    async def async_release(self) -> bool:
+        """Let go of the TRV: frost protection, or its own settings in a Learn only room.
 
-        A snapshot is only dropped once the TRV and valve report the old values, so a
-        restore attempted while ZHA is still starting up is retried, not lost.
+        Returns False, and keeps trying every minute, when the TRV doesn't report the
+        new settings yet (for example while ZHA is still starting up).
         """
-        snap = self.snapshot
         self._last_written = None
         self._wanted = None
-        if snap is None:
+        if self.owner is None:
             self.restore_pending = False
             return True
         if not self.devices_ready():
             self.restore_pending = True
             return False
+        target = self._handback_target()
+        self._releasing = True
         try:
-            if snap.get("valve_opening") is not None:
+            if target.get("valve_opening") is not None:
                 await self._call(
                     "number",
                     "set_value",
-                    {"entity_id": self.valve_opening, "value": snap["valve_opening"]},
+                    {"entity_id": self.valve_opening, "value": target["valve_opening"]},
                 )
-            if self.valve_closing and snap.get("valve_closing") is not None:
+            if self.valve_closing and target.get("valve_closing") is not None:
                 await self._call(
                     "number",
                     "set_value",
-                    {"entity_id": self.valve_closing, "value": snap["valve_closing"]},
+                    {"entity_id": self.valve_closing, "value": target["valve_closing"]},
                 )
-            if snap.get("trv_hvac_mode") == "off":
+            mode = target.get("trv_hvac_mode")
+            if mode == "off":
                 # It was off before; turn it down instead of switching it off again.
                 await self._trv_minimum()
-            elif snap.get("trv_temperature") is not None:
-                await self._call(
-                    "climate",
-                    "set_temperature",
-                    {"entity_id": self.trv, "temperature": snap["trv_temperature"]},
-                )
+            else:
+                trv = self.hass.states.get(self.trv)
+                if mode is not None and (trv is None or trv.state != mode):
+                    await self._call(
+                        "climate", "set_hvac_mode", {"entity_id": self.trv, "hvac_mode": mode}
+                    )
+                if target.get("trv_temperature") is not None:
+                    await self._call(
+                        "climate",
+                        "set_temperature",
+                        {"entity_id": self.trv, "temperature": target["trv_temperature"]},
+                    )
         except Exception:
-            _LOGGER.exception("%s: restoring the TRV failed, will retry", self.name)
+            _LOGGER.exception("%s: letting go of the TRV failed, will retry", self.name)
             self.restore_pending = True
             return False
-        if not self._restored(snap):
+        finally:
+            self._releasing = False
+        if not self._landed(target):
             _LOGGER.warning(
-                "%s: the TRV doesn't report the restored values yet, will retry", self.name
+                "%s: the TRV doesn't report the hand-back settings yet, will retry", self.name
             )
             self.restore_pending = True
             return False
-        self.snapshot = None
+        self.held_by = None
         self.restore_pending = False
         self._restore_failures = 0
         self.save_state()
         return True
 
     async def _retry_restore(self) -> None:
-        """Once a minute until the TRV is back as it was; warn the user if it takes long."""
-        if await self.async_restore():
+        """Once a minute until the hand-back has landed; warn the user if it takes long."""
+        if await self.async_release():
             _LOGGER.info("%s: TRV handed back", self.name)
             await self._sync_control()
             return
         self._restore_failures += 1
         if self._restore_failures == RESTORE_WARN_AFTER:
+            target = (
+                "back on its own settings"
+                if self.learn_only and self.trv_own
+                else "in frost protection"
+            )
             self.notify(
-                "Thermomancer can't put the TRV back as it was: it is unavailable or doesn't "
-                "take the values. It keeps trying every minute. Check the radiator valve.",
+                f"Thermomancer can't put the TRV {target}: it is unavailable or doesn't take "
+                "the values. It keeps trying every minute. Check the radiator valve.",
                 topic="restore",
             )
 
-    async def _restore_with_timeout(self, seconds: float = RESTORE_TIMEOUT) -> bool:
-        """Restore without waiting for the room's lock, giving up after `seconds`."""
+    async def _release_with_timeout(self, seconds: float = RESTORE_TIMEOUT) -> bool:
+        """Let go without waiting for the room's lock, giving up after `seconds`."""
         try:
-            return await asyncio.wait_for(self.async_restore(), seconds)
+            return await asyncio.wait_for(self.async_release(), seconds)
         except TimeoutError:
-            _LOGGER.error("%s: putting the TRV back timed out", self.name)
+            _LOGGER.error("%s: letting go of the TRV timed out", self.name)
+            self._releasing = False
             self.restore_pending = True
             return False
 
     async def async_watchdog(self, now: datetime) -> None:
-        """Hand the TRV back if this room's minute tick has stopped completing.
+        """Let go of the TRV if this room's minute tick has stopped completing.
 
         Runs on its own timer and never waits for the room's lock, so a tick that hangs
         (or keeps failing) can't leave the valve wherever it was last set.
@@ -1382,7 +1587,7 @@ class Room:
         if first:
             minutes = int((now - self.last_tick).total_seconds() // 60)
             _LOGGER.error(
-                "%s: no control step completed for %d minutes, handing the TRV back",
+                "%s: no control step completed for %d minutes, letting go of the TRV",
                 self.name,
                 minutes,
             )
@@ -1390,55 +1595,61 @@ class Room:
             self.planner = None
             self.decision = None
         self.seance_resume = False  # a hung loop isn't resumed on its own
-        self.control_stopped = "Thermomancer's control loop stopped responding"
-        restored = await self._restore_with_timeout()
+        if not self.learn_only:
+            self.control_stopped = "Thermomancer's control loop stopped responding"
+        released = await self._release_with_timeout()
         self.save_state()
         if first:
-            back = (
-                "The TRV is back to how it was before."
-                if restored
-                else "The TRV isn't responding; Thermomancer keeps trying to put it back."
-            )
             self.notify(
                 f"Thermomancer stopped heating {self.name}: its control loop stopped "
-                f"responding. {back} Check the log for errors, then press Heat or Off on "
-                "the room's thermostat to start again.",
+                f"responding. {self._handback_text(released)} Check the log for errors, then "
+                "press Heat or Off on the room's thermostat to start again.",
                 topic="control",
             )
         self.notify_listeners()
 
     async def async_shutdown(self) -> None:
-        """Home Assistant is stopping: put the TRV back so it isn't left at 30 °C.
+        """Home Assistant is stopping: let go of the TRV (frost protection).
 
         Runs as a shutdown job, before Home Assistant stops any integration, so ZHA
         is still up to carry the writes. Best effort: if the TRV doesn't take it in
-        time, the snapshot stays and the restore happens at the next start. Heating
-        control takes over again after the restart, and a running séance resumes.
+        time, Thermomancer lets go at the next start. Heating control takes over
+        again after the restart, and a running séance resumes.
         """
+        await self._let_go(
+            SHUTDOWN_RESTORE_TIMEOUT,
+            "Home Assistant is shutting down",
+            "The séance resumes by itself after the restart.",
+        )
+
+    async def async_unload(self) -> None:
+        """Thermomancer is unloading (a reload, or it is disabled or deleted): let go.
+
+        Nothing takes the TRV again afterwards, not even heating control after a séance
+        ends: with Thermomancer gone, the radiator stays in frost protection.
+        """
+        await self._let_go(
+            RESTORE_TIMEOUT,
+            "Thermomancer was reloaded or stopped",
+            "It resumes by itself when Thermomancer starts again.",
+        )
+
+    async def _let_go(self, seconds: float, why: str, resumes: str) -> None:
         self._stopping = True
         if self.owner is None:
             return
         seance = self.planner is not None
         self.planner = None
         self.decision = None
-        restored = await self._restore_with_timeout(SHUTDOWN_RESTORE_TIMEOUT)
+        released = await self._release_with_timeout(seconds)
+        self.save_state()
         if seance:
-            self.notify(
-                "Séance paused: Home Assistant is shutting down. "
-                + (
-                    "The TRV is back to how it was before the séance."
-                    if restored
-                    else "Thermomancer puts the TRV back when Home Assistant starts again."
-                )
-                + " The séance resumes by itself after the restart."
-            )
-        if restored:
-            _LOGGER.info("%s: TRV handed back at shutdown", self.name)
+            # seance_resume stays set: the séance picks up again on the next start.
+            self.notify(f"Séance paused: {why}. {self._handback_text(released)} {resumes}")
+        if released:
+            _LOGGER.info("%s: TRV let go (%s)", self.name, why)
         else:
-            _LOGGER.warning(
-                "%s: TRV not handed back at shutdown (see above), will retry at start",
-                self.name,
-            )
+            _LOGGER.warning("%s: TRV not let go (%s), will retry at start", self.name, why)
 
     def review_coverage(self, now: datetime) -> None:
         """After learning: work out the séance suggestion, and notify about it weekly.

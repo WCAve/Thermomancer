@@ -36,6 +36,10 @@ MAX_STEP = timedelta(minutes=120)
 # A step aimed at missing data lasts at least this long: data coverage only counts
 # stretches of 30 minutes, and the radiator takes a while to settle after a change.
 MIN_TARGET_STEP = timedelta(minutes=45)
+# Once the comfort band has closed (or opened) the valve, the room must come this far
+# back inside the band before the experiment carries on, so the valve doesn't flip
+# every minute with sensor noise at the edge.
+BAND_MARGIN = 0.3
 # How often a step goes to missing data rather than anywhere.
 TARGET_SHARE = 0.75
 # Which kind of data each level produces (the coverage regimes).
@@ -111,6 +115,7 @@ class SeancePlanner:
     _step: Step | None = field(default=None, init=False)
     _phase: Phase = field(default=Phase.EXPERIMENTING, init=False)
     _remaining: dict[str, float] = field(init=False)
+    _clamp: Reason | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         """Set up the random source and what is still missing."""
@@ -202,8 +207,16 @@ class SeancePlanner:
         if window_open:
             return Decision(self._phase, 0, Reason.WINDOW_OPEN)
         if room >= s.comfort_max:
+            self._clamp = Reason.TOO_WARM
+        elif room <= s.comfort_min:
+            self._clamp = Reason.TOO_COLD
+        elif (self._clamp is Reason.TOO_WARM and room <= s.comfort_max - BAND_MARGIN) or (
+            self._clamp is Reason.TOO_COLD and room >= s.comfort_min + BAND_MARGIN
+        ):
+            self._clamp = None
+        if self._clamp is Reason.TOO_WARM:
             return Decision(self._phase, 0, Reason.TOO_WARM)
-        if room <= s.comfort_min:
+        if self._clamp is Reason.TOO_COLD:
             return Decision(self._phase, 100, Reason.TOO_COLD)
         regime = LEVEL_REGIME[self._step.level]
         if regime in self._remaining:
