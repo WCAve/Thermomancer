@@ -6,6 +6,8 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
 ### Changed
 
 - **Letting go of a TRV means frost protection.** Whenever Thermomancer lets go of a TRV in
