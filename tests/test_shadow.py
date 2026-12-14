@@ -151,3 +151,21 @@ def test_a_shower_the_model_does_not_know_is_not_scored() -> None:
         default_outdoor=fit.default_outdoor,
     )
     assert run(True, knows) == scored_without
+
+
+def test_the_half_hour_after_a_shower_is_not_scored_either() -> None:
+    """The bathroom stays warm after the water stops; replays starting then are skipped."""
+    from custom_components.thermomancer.model import fit_room
+
+    from .test_model import simulate
+
+    fit = fit_room(simulate(48, seed=3))
+    scorer = ShadowScorer()
+    t0 = 1_800_000_000
+    for m in range(4 * 60):
+        scorer.add_minute(t0 + 60 * m, 21.0, 25.0, 5.0, 20.0, 0.0, False, fit, shower=60 <= m < 75)
+    # 1-hour replays end an hour after they start: those starting within half an hour
+    # of the shower's end (minute 75) end between minutes 135 and 165.
+    ends = [(e[0] - t0) / 60 for e in scorer.errors if e[1] == 12]
+    assert not [m for m in ends if 136 <= m <= 164]
+    assert [m for m in ends if m >= 170]

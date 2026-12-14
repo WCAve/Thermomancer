@@ -1,0 +1,55 @@
+"""A room sensor that only reports changes: quiet is not the same as dead."""
+
+from __future__ import annotations
+
+from homeassistant.core import HomeAssistant
+
+from .test_control import _set_target
+from .test_room import setup, start, tick
+
+
+async def test_a_quiet_sensor_keeps_the_seance_going_with_the_valve_capped(
+    hass: HomeAssistant, freezer
+) -> None:
+    entry, room_id, home = await setup(hass)
+    room = entry.runtime_data.rooms[room_id]
+    await start(hass)
+    await tick(hass, freezer, 59)
+    for _ in range(60):  # an hour more without a single report
+        await tick(hass, freezer)
+        assert hass.states.get("switch.woonkamer_seance").state == "on"
+        assert room.decision is not None
+        if room.readings is not None and room.readings.room_quiet:
+            assert home.valve() == min(room.decision.valve, 30)
+    assert room.readings is not None and room.readings.room_quiet
+    # Three hours without a report: the sensor counts as dead.
+    await tick(hass, freezer, 62)
+    assert hass.states.get("switch.woonkamer_seance").state == "off"
+
+
+async def test_heating_control_caps_the_valve_while_the_sensor_is_quiet(
+    hass: HomeAssistant, freezer
+) -> None:
+    _, _, home = await setup(hass, learn_only=False)
+    await _set_target(hass, 24.0)
+    await tick(hass, freezer, 5)
+    assert home.valve() == 100  # 20 °C, aiming at 24
+    await tick(hass, freezer, 60)
+    assert home.valve() == 30
+    hass.states.async_set("sensor.room_temp", "20.0", force_update=True)
+    await tick(hass, freezer)
+    assert home.valve() == 100
+
+
+async def test_frost_protection_reads_as_a_shut_valve(hass: HomeAssistant) -> None:
+    """Right after a restart the TRV is in frost protection, not 100% open."""
+    entry, room_id, _ = await setup(hass)
+    room = entry.runtime_data.rooms[room_id]
+    room.held_by = None
+    hass.states.async_set("number.valve_open", "100")
+    hass.states.async_set("number.valve_close", "100")
+    hass.states.async_set("climate.trv", "heat", {"current_temperature": 20.0, "temperature": 7})
+    assert room.valve_position() == 0
+    # The TRV heating by itself opens to its opening degree.
+    hass.states.async_set("climate.trv", "heat", {"current_temperature": 6.0, "temperature": 7})
+    assert room.valve_position() == 100

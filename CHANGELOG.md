@@ -6,6 +6,26 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-14
+
+### Fixed
+
+- **A quiet room sensor no longer counts as dead after an hour.** Sensors that only
+  report when the temperature changes stay silent in a steady room; on 14 December
+  that stopped the bathroom's séance and raised a "sensor stale" issue. Now a sensor
+  counts as dead when it is unavailable or hasn't reported for 3 hours. After one
+  silent hour, séances and heating control keep the valve at no more than 30% (a dead
+  sensor can't overheat the room, and a live one reports as soon as that changes the
+  temperature), and control waits for a fresh reading instead of acting on the old one.
+- **The drift check judges a new model on its own forecasts.** After an update, or
+  when a room's model becomes usable again, forecasts made before that no longer
+  count. Forecasts made within half an hour of a shower or the airco running, while the
+  model has no term for them, are skipped too. The bathroom's drift issue came from
+  forecasts by the model that 0.10.3 replaced.
+- **Frost protection no longer reads as a 100% open valve.** Right after a restart
+  (TRV at 7 °C, opening and closing degree 100) the valve was recorded as fully open
+  for a minute. A TRV that isn't heating now reads as 100 - closing degree.
+
 ## [0.10.3] - 2026-12-14
 
 ### Fixed

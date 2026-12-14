@@ -57,6 +57,8 @@ from .const import (
     LEARNED_LEAD_MAX,
     LEARNED_LEAD_MIN,
     PLANNER_MIN_CONFIDENCE,
+    QUIET_AFTER,
+    QUIET_VALVE,
     STALE_AFTER,
     TRV_FROST_BACKSTOP,
     TRV_SEANCE_SETPOINT,
@@ -146,6 +148,8 @@ class Readings:
     window_open: bool
     room_stale: bool
     window_detected: bool = False
+    # No report for QUIET_AFTER, though not yet stale: the valve is capped.
+    room_quiet: bool = False
     # Air conditioner, when the room has one: +1 heating, -1 cooling, 0 idle (None: unknown).
     airco_dir: float | None = None
     airco_power: float | None = None  # W
@@ -256,6 +260,9 @@ class Room:
         # Learning ignores data from before this unix time (set by reset_model).
         self.learn_since: float = 0.0
         self.shadow = ShadowScorer()
+        # The drift check only looks at forecasts from this unix time on: set when a new
+        # version or a newly usable model replaces the one that made the older forecasts.
+        self.drift_since: float = 0.0
         self.forecast_1h: float | None = None
         self.forecast_3h: float | None = None
         # Control
@@ -599,24 +606,41 @@ class Room:
     def valve_position(self) -> float | None:
         """Where the valve is, as far as Thermomancer drives it.
 
-        Holding a TRV with both degrees, that is 100 - closing degree; otherwise the
-        opening degree (meaningless while the TRV regulates by itself, and then not
-        trusted for learning).
+        With both degrees, 100 - closing degree while Thermomancer holds the TRV or the
+        TRV isn't heating; otherwise the opening degree (only trusted for learning while
+        Thermomancer holds the TRV).
         """
         get = self.hass.states.get
-        if self.owner is not None and self.steers_closing:
+        if self.steers_closing and (self.owner is not None or not self._trv_calls_for_heat()):
+            # A TRV that isn't heating opens to 100 - closing degree. That is how
+            # Thermomancer steers it, and also frost protection (opening and closing 100,
+            # valve shut), which right after a restart used to read as 100% open.
             closing = _float(get(self.valve_closing))
             return None if closing is None else 100.0 - closing
         return _float(get(self.valve_opening))
+
+    def _trv_calls_for_heat(self) -> bool:
+        """True when the TRV itself is heating (its own opening degree applies)."""
+        trv = self.hass.states.get(self.trv)
+        if trv is None:
+            return False
+        action = trv.attributes.get("hvac_action")
+        if isinstance(action, str):
+            return action == "heating"
+        current = trv.attributes.get("current_temperature")
+        setpoint = trv.attributes.get("temperature")
+        if isinstance(current, (int, float)) and isinstance(setpoint, (int, float)):
+            return current < setpoint
+        return False
 
     def read(self, now: datetime) -> Readings:
         """Read all inputs from the state machine."""
         get = self.hass.states.get
         room_state = get(self.temperature_sensor)
         t_room = _float(room_state)
-        room_stale = (
-            t_room is None or room_state is None or now - room_state.last_reported > STALE_AFTER
-        )
+        silent = now - room_state.last_reported if room_state is not None else None
+        room_stale = t_room is None or silent is None or silent > STALE_AFTER
+        room_quiet = not room_stale and silent is not None and silent > QUIET_AFTER
         trv = get(self.trv)
         t_rad = None
         if trv is not None:
@@ -634,6 +658,7 @@ class Room:
                 (s := get(e)) is not None and s.state == STATE_ON for e in self.window_sensors
             ),
             room_stale=room_stale,
+            room_quiet=room_quiet,
             door_open=any(
                 (s := get(e)) is not None and s.state == STATE_ON for e in self.inside_doors
             )
@@ -781,7 +806,10 @@ class Room:
         if decision.phase is Phase.FINISHED:
             await self._end_seance("the séance is complete")
             return
-        await self._write_valve(decision.valve, now)
+        valve = decision.valve
+        if r.room_quiet:
+            valve = min(valve, QUIET_VALVE)
+        await self._write_valve(valve, now)
 
     # ------------------------------------------------------------------- health
 
@@ -801,7 +829,7 @@ class Room:
             (now - self._trv_missing_since).total_seconds() / 60 if self._trv_missing_since else 0
         )
         fit = self.model
-        recent = self.shadow.stats(since=now.timestamp() - 86400)
+        recent = self.shadow.stats(since=max(now.timestamp() - 86400, self.drift_since))
         if not self.control_active or self.safety_rule is not None:
             self._full_since = None
         full_minutes = (now - self._full_since).total_seconds() / 60 if self._full_since else 0.0
@@ -964,12 +992,16 @@ class Room:
             or self._wish is None
             or now - self._last_control >= timedelta(minutes=CONTROL_EVERY_MINUTES)
         )
-        if due:
+        # A silent sensor gives the same temperature over and over: the controller waits
+        # for a fresh one rather than winding up on an old one.
+        if due and not (r.room_quiet and self._wish is not None):
             self._wish = await self._control_wish(now, r)
             self._last_control = now
             self._force_replan = False
         # Between plans, keep going for the last wish (retrying it if its write failed).
         valve, _ = apply_safety(self._wish or 0.0, safety)
+        if r.room_quiet:
+            valve = min(valve, QUIET_VALVE)
         await self._write_valve(valve, now)
         short = r.t_room is not None and r.t_room < self.target_at(now) - OUT_OF_REACH_MARGIN
         if valve >= 99 and short:

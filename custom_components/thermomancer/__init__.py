@@ -70,6 +70,7 @@ class ThermomancerData:
     rooms: dict[str, Room] = field(default_factory=dict)
     store: ObservationStore | None = None
     state_store: Store | None = None
+    version: str = ""
     pending: list[Sample] = field(default_factory=list)
     tick: Callable[[datetime], Awaitable[None]] | None = None
     learn: Callable[[Room], Awaitable[ModelFit | None]] | None = None
@@ -100,6 +101,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     state_store: Store = Store(hass, STATE_VERSION, f"{DOMAIN}.{entry.entry_id}.state")
     data.state_store = state_store
     saved = await state_store.async_load() or {}
+    version = str((await async_get_integration(hass, DOMAIN)).version)
+    data.version = version
 
     outdoor = entry.data.get(CONF_OUTDOOR_SENSOR)
     supply = entry.data.get(CONF_SUPPLY_SENSOR)
@@ -127,6 +130,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         room.seance_planned = bool(room_saved.get("seance_planned", False))
         room.seance_resume = bool(room_saved.get("seance_resume", False))
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
+        room.drift_since = float(room_saved.get("drift_since", 0.0))
+        if room_saved and room_saved.get("version") != version:
+            # A new version brings a new model: its drift is judged on its own forecasts.
+            room.drift_since = dt_util.now().timestamp()
         # Before 0.3, "off" meant "control not switched on" and was the default;
         # now Off holds the minimum, so older saved states start in Heat. Those had
         # neither "resume_target" (0.3 to 0.8) nor "format" (0.9 on).
@@ -230,6 +237,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             except Exception:
                 _LOGGER.exception("%s: learning failed", room.name)
                 return None
+            old = room.model
+            if old is not None and not old.usable and fit.usable:
+                room.drift_since = dt_util.now().timestamp()
             room.model = fit
             room.review_coverage(dt_util.now())
             _LOGGER.debug("%s: learned %s", room.name, fit.as_dict())
@@ -319,6 +329,8 @@ def _state(data: ThermomancerData) -> dict:
             "hvac_on": room.hvac_on,
             "control_stopped": room.control_stopped,
             "pi_integral": room.pi_integral,
+            "drift_since": room.drift_since,
+            "version": data.version,
             "learn_since": room.learn_since,
             "suggested_at": room.suggested_at,
             "schedule": [e.as_dict() for e in room.schedule.entries],

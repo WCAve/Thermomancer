@@ -113,3 +113,47 @@ async def test_drift_does_not_change_control_by_itself(hass: HomeAssistant, free
     errors = len(room.shadow.errors)
     await tick(hass, freezer)
     assert len(room.shadow.errors) >= errors  # scores kept: nothing reset without the user
+
+
+async def test_drift_ignores_forecasts_from_before_a_new_model(
+    hass: HomeAssistant, freezer
+) -> None:
+    entry, room_id, _ = await setup(hass)
+    room = entry.runtime_data.rooms[room_id]
+    room.model = ModelFit(coefficients={"a": 0.1, "e": 10.0}, status="fitted", rmse_3h=0.15)
+    base = dt_util.now().timestamp()
+    for i in range(60):
+        room.shadow.errors.append((base - 3600 + i * 60, 36, 21.6, 21.0, 21.5))
+    room.drift_since = base
+    await tick(hass, freezer)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"model_drift_{room_id}") is None
+
+
+async def test_a_new_version_starts_the_drift_check_afresh(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.thermomancer.const import SUBENTRY_ROOM
+
+    from .test_room import ROOM_DATA, FakeHome
+
+    FakeHome(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Thermomancer",
+        minor_version=2,
+        data={"outdoor_sensor": "sensor.outdoor"},
+        subentries_data=[{"data": ROOM_DATA, "subentry_type": SUBENTRY_ROOM, "title": "Woonkamer"}],
+    )
+    entry.add_to_hass(hass)
+    room_id = next(iter(entry.subentries))
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.state"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.state",
+        "data": {room_id: {"format": 2, "version": "0.0.1", "drift_since": 5.0}},
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    room = entry.runtime_data.rooms[room_id]
+    assert room.drift_since > dt_util.now().timestamp() - 60
