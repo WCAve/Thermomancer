@@ -6,6 +6,17 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-14
+
+### Fixed
+
+- A daily shower no longer raises "the room model has drifted". Predictions that overlap
+  something the model hasn't learned yet (a shower, the air conditioner running, an open
+  inside door) aren't scored, so they don't count towards the drift check, the one-week
+  shadow check or the planner's correction. Once the model has learned that input, they
+  count again. In the bathroom one shower had pushed the day's average error from 0.58 °C
+  to 1.00 °C.
+
 ## [0.10.1] - 2026-12-14
 
 ### Fixed
