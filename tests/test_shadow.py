@@ -123,3 +123,31 @@ def test_live_forecast_and_effort() -> None:
     _feed(scorer, simulate(2, seed=10), fit, known_valve=False)
     u = scorer.heating_effort(fit)
     assert u is not None and 0.0 <= u <= 1.0
+
+
+def test_a_shower_the_model_does_not_know_is_not_scored() -> None:
+    """A shower warms the bathroom by degrees; until the model knows showers, skip it."""
+    from custom_components.thermomancer.model import ModelFit, fit_room
+
+    from .test_model import simulate
+
+    fit = fit_room(simulate(48, seed=3))
+    assert fit.coefficients.get("s", 0.0) == 0
+
+    def run(shower: bool, model) -> int:
+        scorer = ShadowScorer()
+        for m in range(4 * 60):
+            ts = 1_800_000_000 + 60 * m
+            scorer.add_minute(
+                ts, 21.0, 25.0, 5.0, 20.0, 0.0, False, model, shower=shower and 60 <= m < 75
+            )
+        return sum(1 for e in scorer.errors if e[1] == 36)
+
+    scored_without, scored_with = run(False, fit), run(True, fit)
+    assert scored_with < scored_without
+    knows = ModelFit(
+        coefficients=fit.coefficients | {"s": 3.0},
+        status="fitted",
+        default_outdoor=fit.default_outdoor,
+    )
+    assert run(True, knows) == scored_without

@@ -118,6 +118,25 @@ class ShadowStats:
         )
 
 
+def _unknown_input(window: Sequence[StepObs], fit: ModelFit) -> bool:
+    """True when something the model hasn't learned yet happened during the window.
+
+    A shower, an air conditioner running or an inside door open, while the model has no
+    term for it: the replay would miss by however much that warmed or cooled the room
+    (a shower once took a small bathroom from 22 to 28 °C). Such replays say nothing
+    about whether the model drifted, so they aren't scored. Once the model uses the
+    term, they count again.
+    """
+    k = fit.coefficients
+    shower = k.get("s", 0.0) > 0
+    door = k.get("o", 0.0) != 0
+    airco = k.get("h", 0.0) > 0 or k.get("k", 0.0) > 0
+    return any(
+        (o.shower > 0 and not shower) or (o.door > 0 and not door) or (o.p_air and not airco)
+        for o in window
+    )
+
+
 class ShadowScorer:
     """Collects minutes into steps, replays the model and keeps the errors."""
 
@@ -224,6 +243,8 @@ class ShadowScorer:
             return
         window = list(self.buffer)[-(horizon + 1) :]
         if any(o.window_open or o.t_room is None or o.t_rad is None for o in window):
+            return
+        if _unknown_input(window, fit):
             return
         start, end = window[0], window[-1]
         assert start.t_room is not None and start.t_rad is not None
