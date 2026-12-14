@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The panel's confidence section explains the data bar: séance hours plus a third of every
+  hour of normal heating, with the sum shown. It said "24 hours of séance data", so a room
+  with fewer séance hours could show 100% without explanation. The accuracy bar now says
+  it is scored on data the model wasn't fitted on (séances and normal heating), and the
+  shadow check lists all its conditions.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added
