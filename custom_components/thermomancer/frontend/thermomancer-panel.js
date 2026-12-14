@@ -502,7 +502,7 @@ class ThermomancerPanel extends HTMLElement {
         ["Shadow, last 7 days", fmt(w.rmse_1h, 2, " °C"), fmt(w.rmse_3h, 2, " °C"), fmt(w.persistence_3h, 2, " °C")],
         ["Shadow, last 24 h", fmt(d.rmse_1h, 2, " °C"), fmt(d.rmse_3h, 2, " °C"), fmt(d.persistence_3h, 2, " °C")],
       ])}
-      <p>Shadow check: <b>${w.passed ? "passed" : "not yet"}</b> <small>(${fmt(w.days, 1)} of 7 days scored, ${w.scored_3h} three-hour replays; needs ≤ 0.30 °C and better than “stays the same”)</small>.
+      <p>Shadow check: <b>${w.passed ? "passed" : "not yet"}</b> <small>(${fmt(w.days, 1)} of 7 days scored, ${w.scored_3h} three-hour replays; needs 7 days, at least 1,000 replays, ≤ 0.30 °C and better than “stays the same”)</small>.
       Forecast now: ${fmt(room.shadow.forecast_1h, 2, " °C")} in 1 h, ${fmt(room.shadow.forecast_3h, 2, " °C")} in 3 h.</p></section>`;
   }
 
@@ -511,9 +511,9 @@ class ThermomancerPanel extends HTMLElement {
     if (!m) return "";
     const p = m.confidence_parts;
     return `<section><h2>Confidence: ${m.confidence}%</h2>
-      ${bar("Accuracy", p.accuracy, "full at ≤ 0.30 °C 3-hour error on unseen séances, zero at 0.60 °C")}
+      ${bar("Accuracy", p.accuracy, "full at ≤ 0.30 °C 3-hour error on data the model wasn't fitted on, zero at 0.60 °C")}
       ${bar("Skill", p.skill, "full when 30% better than “the temperature stays the same”")}
-      ${bar("Data", p.volume, "full at 24 hours of séance data")}
+      ${bar("Data", p.volume, `full at 24 hours: séance hours, plus a third of every hour of normal heating (now ${fmt(m.seance_hours, 1)} + ${fmt(m.control_hours, 1)} ÷ 3 = ${fmt(m.seance_hours + m.control_hours / 3, 1)})`)}
       <p><small>Confidence is the weaker of accuracy and skill, times data. The planner takes over from the PI fallback at 60%.</small></p></section>`;
   }
 
