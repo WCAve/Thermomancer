@@ -261,7 +261,7 @@
     },
     "sensor_stale": {
       "title": "{room}: kamertemperatuursensor meldt zich niet",
-      "description": "De temperatuursensor van {room} heeft al een uur niets gemeld. Seances stoppen en Thermomancer houdt de klep op 30% tot hij terug is. Controleer de batterij en verbinding van de sensor. Deze melding verdwijnt vanzelf."
+      "description": "De temperatuursensor van {room} heeft al 3 uur niets gemeld of is niet beschikbaar. Seances stoppen en Thermomancer houdt de klep op 30% tot hij terug is. Controleer de batterij en verbinding van de sensor. Deze melding verdwijnt vanzelf."
     },
     "trv_unavailable": {
       "title": "{room}: radiatorthermostaat niet beschikbaar",

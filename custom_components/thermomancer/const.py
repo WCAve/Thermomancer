@@ -60,7 +60,13 @@ AIRCO_ACTIVE_WATTS: Final = 150.0
 
 TICK_INTERVAL: Final = timedelta(minutes=1)
 # A sensor that has not reported for this long counts as stale.
-STALE_AFTER: Final = timedelta(minutes=60)
+# A room sensor that reports only when the temperature changes can stay silent for over
+# an hour in a steady room. After QUIET_AFTER without a report the valve is kept at no
+# more than QUIET_VALVE (a dead sensor can't overheat the room; a live one reports as
+# soon as that changes the temperature); after STALE_AFTER the sensor counts as dead.
+QUIET_AFTER: Final = timedelta(minutes=60)
+QUIET_VALVE: Final = 30.0
+STALE_AFTER: Final = timedelta(hours=3)
 # While Thermomancer holds the valve, the TRV's own setpoint is pushed so its internal
 # regulation can't move the valve. A TRV with only an opening-degree entity is set high,
 # so it always wants to heat and the valve sits at the opening degree Thermomancer writes.

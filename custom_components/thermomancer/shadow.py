@@ -43,7 +43,10 @@ KEEP_SECONDS = GATE_DAYS * 86400 + 3600
 # 5-minute steps, so a few scores a week apart (after an outage, say) don't pass.
 GATE_MIN_SCORED_3H = 1000
 # Steps of history kept for replays: 3 hours plus one.
-BUFFER_STEPS = H3 + 1
+# Steps after a shower or the airco that still count as unexplained (the heat lingers),
+# as in the model's training.
+LINGER_STEPS = 6
+BUFFER_STEPS = H3 + 1 + LINGER_STEPS
 # Minutes needed in a step before it counts.
 MIN_MINUTES = 3
 # The planner's correction: the average 1-hour replay error over this many seconds, from
@@ -120,6 +123,9 @@ class ShadowStats:
 
 def _unknown_input(window: Sequence[StepObs], fit: ModelFit) -> bool:
     """True when something the model hasn't learned yet happened during the window.
+
+    The window passed in starts LINGER_STEPS early, so a shower or airco run that ended
+    up to half an hour before the replay starts counts too (the room is still warm).
 
     A shower, an air conditioner running or an inside door open, while the model has no
     term for it: the replay would miss by however much that warmed or cooled the room
@@ -241,10 +247,11 @@ class ShadowScorer:
     def _score(self, horizon: int, now: float, fit: ModelFit) -> None:
         if len(self.buffer) < horizon + 1:
             return
-        window = list(self.buffer)[-(horizon + 1) :]
+        steps = list(self.buffer)
+        window = steps[-(horizon + 1) :]
         if any(o.window_open or o.t_room is None or o.t_rad is None for o in window):
             return
-        if _unknown_input(window, fit):
+        if _unknown_input(steps[-(horizon + 1 + LINGER_STEPS) :], fit):
             return
         start, end = window[0], window[-1]
         assert start.t_room is not None and start.t_rad is not None
