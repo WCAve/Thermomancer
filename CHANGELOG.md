@@ -6,8 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-14
+
 ### Fixed
 
+- A shower now ends as soon as the humidity drops 3% below its peak (the water stopped).
+  With the bathroom door shut, the humidity falls only slowly, so a 20-minute shower
+  used to count until the 45-minute cap, and the cooling afterwards was learned as
+  shower heat.
 - The panel's confidence section explains the data bar: séance hours plus a third of every
   hour of normal heating, with the sum shown. It said "24 hours of séance data", so a room
   with fewer séance hours could show 100% without explanation. The accuracy bar now says
