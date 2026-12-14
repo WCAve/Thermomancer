@@ -80,6 +80,8 @@ def test_the_pi_forecast_follows_the_target() -> None:
 async def test_forecast_sensors_follow_heating_control(hass: HomeAssistant, freezer) -> None:
     entry, room_id, _ = await setup(hass, learn_only=False)
     room = entry.runtime_data.rooms[room_id]
+    # Let the startup learning finish first, or it can replace this model mid-test.
+    await hass.async_block_till_done(wait_background_tasks=True)
     room.model = fit_room(simulate(48, seed=3))
     await _set_target(hass, 24.0)
     with patch.object(Room, "shadow_passed", new_callable=PropertyMock, return_value=False):
