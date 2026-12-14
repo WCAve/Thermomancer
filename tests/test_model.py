@@ -392,3 +392,24 @@ def test_a_supply_pipe_probe_replaces_the_guesswork() -> None:
     hot = fit.step(20.0, 30.0, 1.0, 5.0, 0.0, t_supply=60.0)[1]
     cold = fit.step(20.0, 30.0, 1.0, 5.0, 0.0, t_supply=35.0)[1]
     assert hot > cold
+
+
+def test_showers_the_model_does_not_know_dont_spoil_it() -> None:
+    """A few big shower jumps, too few to learn a shower term from, are left out."""
+    true = TRUE | {"s": 30.0}  # each 15-minute shower warms the room by 7 °C
+    rows = simulate(24, true=true, showers=True, seed=15)
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.usable
+    assert abs(fit.coefficients["a"] - TRUE["a"]) / TRUE["a"] < 0.5
+
+
+def test_unexplained_steps_include_the_half_hour_after() -> None:
+    import numpy as np
+
+    series = resample(simulate(4, showers=True, seed=16))
+    assert series.shower is not None
+    bad = model._unexplained(series, frozenset())
+    first = int(np.nonzero(series.shower > 0)[0][0])
+    assert bad[first]
+    assert bad[first + model.UNEXPLAINED_AFTER_STEPS + 2]  # the shower's 3 steps, then 6 more
+    assert not model._unexplained(series, frozenset({"shower"})).any()

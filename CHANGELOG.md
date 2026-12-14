@@ -6,6 +6,22 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-14
+
+### Fixed
+
+- **A shower no longer spoils the room model.** While the model has no shower term (or
+  airco term), those minutes and the half hour after are left out of its training, as an
+  open window is. They still count when testing whether a shower term would help, so it
+  can still be learned. The bathroom's model had dropped to "needs data" after a shower
+  took the room from 22.4 to 27.8 °C; refitted this way it predicts 3 hours ahead within
+  0.55 °C, against 0.64 °C for "the temperature stays the same".
+- **A séance no longer ends at the reheat time when there is nothing to reheat.** If the
+  room is still above the return temperature, it keeps experimenting until the room
+  cools to that temperature or back-by arrives. On 14 December all three séances
+  stopped three hours early with the rooms at 22-24 °C.
+  The panel shows when a séance is extended this way.
+
 ## [0.10.2] - 2026-12-14
 
 ### Fixed

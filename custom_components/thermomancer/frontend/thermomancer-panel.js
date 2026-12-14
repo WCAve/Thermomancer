@@ -288,7 +288,7 @@ class ThermomancerPanel extends HTMLElement {
       const missing = Object.entries(s.still_missing || {})
         .map(([k, h]) => `${esc(REGIME_NAMES[k] || k)} ${fmt(h, 1)} h`)
         .join(", ");
-      status = `<p><strong>Running:</strong> ${esc(MODE_NAMES[`seance_${s.phase}`] || s.phase)}${aim}. Reheating from ${esc(clockTime(s.recovery_starts))}, back by ${esc(clockTime(s.back_by))}.</p>
+      status = `<p><strong>Running:</strong> ${esc(MODE_NAMES[`seance_${s.phase}`] || s.phase)}${aim}. ${s.extended ? `The room is still warm, so it keeps experimenting until it cools to ${fmt(room.limits.return_temperature, 1, " °C")}` : `Reheating from ${esc(clockTime(s.recovery_starts))}`}, back by ${esc(clockTime(s.back_by))}.</p>
         ${missing ? `<p><small>Still short after this séance so far: ${missing}.</small></p>` : ""}`;
     } else {
       status = `<p class="empty">No séance planned.</p>`;
@@ -371,7 +371,7 @@ class ThermomancerPanel extends HTMLElement {
       ["Window", r.window_detected ? "open <small>(detected from the temperature drop)</small>" : r.window_open ? "open" : "closed"],
       ["Target", `${fmt(c.target, 1, " °C")} <small>${esc(c.preset || (c.override_until ? `manual until ${ago(c.override_until)}` : ""))}</small>`],
       ["Heating", esc(control) + (c.safety_rule ? ` <small>(safety: ${esc(c.safety_rule)})</small>` : "")],
-      ["Séance", s.planned ? `planned from ${esc(clockTime(s.start))} until ${esc(clockTime(s.back_by))}` : s.phase === "off" ? "off" : `${esc(s.phase)}, back by ${ago(s.back_by)}, reheat from ${ago(s.recovery_starts)}`],
+      ["Séance", s.planned ? `planned from ${esc(clockTime(s.start))} until ${esc(clockTime(s.back_by))}` : s.phase === "off" ? "off" : `${esc(s.phase)}, back by ${ago(s.back_by)}, ${s.extended ? "extended: room still warm" : `reheat from ${ago(s.recovery_starts)}`}`],
       ["Issues", room.issues.length ? `<span class="issues">${room.issues.map(esc).join(", ")}</span>` : "none"],
     ])}</section>`;
   }
