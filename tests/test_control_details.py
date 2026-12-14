@@ -106,6 +106,8 @@ async def test_a_target_out_of_reach_is_reported(hass: HomeAssistant, freezer) -
     """Three hours with the valve fully open and the room still short: a Repairs issue."""
     from homeassistant.helpers import issue_registry as ir
 
+    # A fixed morning, so no schedule change falls in the three hours.
+    freezer.move_to("2026-12-14 08:00:00+01:00")
     _, room_id, home = await setup(hass, learn_only=False)
     await _set_target(hass, 24.0)
     issue_id = f"target_out_of_reach_{room_id}"

@@ -89,6 +89,28 @@ def test_recovery_then_finish() -> None:
     assert p.decide(t + timedelta(minutes=31), room=18.0).phase is Phase.FINISHED
 
 
+def test_a_warm_room_keeps_experimenting_past_the_reheat_time() -> None:
+    """At the reheat time the room is still above the return temperature: no reheat."""
+    p = planner()
+    t = p.recovery_start + timedelta(minutes=1)
+    d = p.decide(t, room=22.5)
+    assert d.phase is Phase.EXPERIMENTING
+    assert p.extended
+    assert p.current_step is not None
+    assert p.current_step.until > p.recovery_start  # steps may now run until back-by
+    assert p.current_step.until <= p.settings.back_by
+    # Once it cools to the return temperature, the séance is done.
+    d = p.decide(t + timedelta(minutes=40), room=21.1)
+    assert d.phase is Phase.FINISHED
+
+
+def test_a_room_cold_at_the_reheat_time_still_reheats() -> None:
+    p = planner()
+    d = p.decide(p.recovery_start + timedelta(minutes=1), room=20.0)
+    assert (d.phase, d.valve) == (Phase.RECOVERING, 100)
+    assert not p.extended
+
+
 def test_finishes_at_back_by_even_if_cold() -> None:
     p = planner()
     d = p.decide(T0 + timedelta(hours=8), room=18.0)

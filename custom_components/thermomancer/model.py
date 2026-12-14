@@ -124,6 +124,9 @@ MIN_SHOWER_HOURS = 0.5
 # Forecasts hold an open inside door this long, and a shower this long (steps).
 DOOR_HOLD_STEPS = H1
 SHOWER_HOLD_STEPS = 3
+# Steps after a shower or the air conditioner running that are still left out of
+# training while the model has no term for it (the heat lingers).
+UNEXPLAINED_AFTER_STEPS = 6
 # The candidate terms, in the order they are tried. "probe" replaces "supply" and "night".
 CANDIDATES = ("probe", "airco", "supply", "night", "door", "shower")
 
@@ -827,6 +830,31 @@ def _refine(
     return coef | dict(zip(names, (float(v) for v in values), strict=True))
 
 
+def _unexplained(series: Series, terms: Terms) -> np.ndarray:
+    """Steps the model can't explain without a term it doesn't have.
+
+    A shower or the air conditioner running, while the fit has no term for it, and the
+    half hour after (the heat lingers). A shower can warm a small bathroom by 5 °C in
+    20 minutes; fitted without a term for it, the model bends every other coefficient
+    to explain that jump.
+    """
+    bad = np.zeros(len(series), dtype=bool)
+    if series.shower is not None and "shower" not in terms:
+        bad |= series.shower > 0
+    if series.p_air is not None and "airco" not in terms:
+        bad |= series.p_air != 0
+    if not bad.any():
+        return bad
+    out = bad.copy()
+    for i in np.nonzero(bad)[0]:
+        # The following steps, as long as they follow on in time.
+        for j in range(i + 1, min(len(series), i + 1 + UNEXPLAINED_AFTER_STEPS)):
+            if series.step[j] - series.step[i] > UNEXPLAINED_AFTER_STEPS:
+                break
+            out[j] = True
+    return out
+
+
 def _fit(
     series: Series,
     mask: np.ndarray,
@@ -835,7 +863,11 @@ def _fit(
     terms: Terms = frozenset(),
     default_supply: float | None = None,
 ) -> dict[str, float]:
-    """Fit with the given candidate terms; "refine" adds the 3-hour refinement."""
+    """Fit with the given candidate terms; "refine" adds the 3-hour refinement.
+
+    Steps the terms can't explain (see _unexplained) are left out of the fit.
+    """
+    mask = mask & ~_unexplained(series, terms)
     room = _fit_room(series, mask, default_outdoor, w, terms)
     radiator = _fit_radiator(series, mask, w, default_outdoor, default_supply, terms)
     if not room or not radiator:
@@ -976,13 +1008,20 @@ def _cross_validate(
     w: np.ndarray,
     terms: Terms,
     default_supply: float | None = None,
-) -> tuple[list[float], list[float], list[float], list[float]]:
-    """Squared 1 h and 3 h errors of the model and persistence over held-out blocks."""
+) -> tuple[list[float], list[float], list[float], list[float], list[bool]]:
+    """Squared 1 h and 3 h errors of the model and persistence over held-out blocks.
+
+    Every forecast is scored, so models with and without a term are compared on the same
+    forecasts. The last list says, per forecast, whether its 3 hours were free of
+    anything these terms can't explain; the reported errors use only those.
+    """
     m1: list[float] = []
     m3: list[float] = []
     p1: list[float] = []
     p3: list[float] = []
+    clean: list[bool] = []
     everything = np.ones(len(series), dtype=bool)
+    unexplained = _unexplained(series, terms)
     for block in blocks:
         lo, hi = int(block[0]), int(block[-1]) + 1
         held_out = np.zeros(len(series), dtype=bool)
@@ -997,7 +1036,8 @@ def _cross_validate(
         m3 += b
         p1 += c
         p3 += d
-    return m1, m3, p1, p3
+        clean += [not unexplained[s : s + H3 + 1].any() for s in starts]
+    return m1, m3, p1, p3, clean
 
 
 def fit_room(rows: Iterable[Row], now: float | None = None, tz: tzinfo | None = None) -> ModelFit:
@@ -1037,7 +1077,7 @@ def fit_room(rows: Iterable[Row], now: float | None = None, tz: tzinfo | None = 
         n_blocks = max(2, min(MAX_BLOCKS, int(result.learning_hours // BLOCK_HOURS)))
         blocks = [b for b in np.array_split(known_idx, n_blocks) if len(b)]
 
-        def score(trial: set[str]) -> tuple[list[float], ...]:
+        def score(trial: set[str]) -> tuple[list[Any], ...]:
             return _cross_validate(series, blocks, out, w, frozenset(trial), supply)
 
         scores = score(terms)
@@ -1060,7 +1100,12 @@ def fit_room(rows: Iterable[Row], now: float | None = None, tz: tzinfo | None = 
             setattr(result, f"{name}_status", "used" if better else "rejected")
             if better:
                 terms, scores = terms | {name}, trial
-        m1, m3, p1, p3 = scores
+        # Report how well the model predicts what it can explain: forecasts that ran into
+        # a shower or the airco while the model has no term for them say little about it.
+        keep = scores[4]
+        m1, m3, p1, p3 = (
+            [v for v, ok in zip(values, keep, strict=True) if ok] for values in scores[:4]
+        )
     else:
         m1 = m3 = p1 = p3 = []
 

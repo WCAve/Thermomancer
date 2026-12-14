@@ -14,7 +14,9 @@ A séance has three phases:
   heat), most steps go to the kind that is furthest behind, long enough to
   count, until the séance has made up the shortfall.
 * ``recovering``: from ``back_by - recovery_lead`` the valve opens fully until
-  the room reaches the return temperature.
+  the room reaches the return temperature. A room that is still warmer than that
+  at the reheat time needs no reheating: it keeps experimenting until it cools to
+  the return temperature (then the séance is done) or back-by arrives.
 * ``finished``: the planner hands the room back.
 
 The comfort band always wins over the experiment: above ``comfort_max`` the
@@ -36,6 +38,9 @@ MAX_STEP = timedelta(minutes=120)
 # A step aimed at missing data lasts at least this long: data coverage only counts
 # stretches of 30 minutes, and the radiator takes a while to settle after a change.
 MIN_TARGET_STEP = timedelta(minutes=45)
+# Past the reheat time, a room still this far above the return temperature keeps
+# experimenting; once it cools to within this margin, the séance is done.
+EXTENSION_MARGIN = 0.2
 # Once the comfort band has closed (or opened) the valve, the room must come this far
 # back inside the band before the experiment carries on, so the valve doesn't flip
 # every minute with sensor noise at the edge.
@@ -116,6 +121,8 @@ class SeancePlanner:
     _phase: Phase = field(default=Phase.EXPERIMENTING, init=False)
     _remaining: dict[str, float] = field(init=False)
     _clamp: Reason | None = field(default=None, init=False)
+    # Experimenting past the reheat time, because the room was still warm enough.
+    extended: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         """Set up the random source and what is still missing."""
@@ -164,7 +171,8 @@ class SeancePlanner:
         minutes = self._rng.randint(
             int(shortest.total_seconds() // 60), int(MAX_STEP.total_seconds() // 60)
         )
-        until = min(now + timedelta(minutes=minutes), self.recovery_start)
+        end = self.settings.back_by if self.extended else self.recovery_start
+        until = min(now + timedelta(minutes=minutes), end)
         return Step(level=level, until=until, target=target)
 
     def _pick_target(self, choices: list[int]) -> str | None:
@@ -190,8 +198,19 @@ class SeancePlanner:
             self._phase = Phase.FINISHED
             return Decision(Phase.FINISHED, 0, Reason.DONE)
 
-        if now >= self.recovery_start:
-            self._phase = Phase.RECOVERING
+        if now >= self.recovery_start and self._phase is Phase.EXPERIMENTING:
+            if room < s.return_temperature:
+                self._phase = Phase.RECOVERING
+            elif room < s.return_temperature + EXTENSION_MARGIN:
+                # Experimented on past the reheat time until the room cooled to the
+                # return temperature: it is warm enough, so the séance is done.
+                self._phase = Phase.FINISHED
+                return Decision(Phase.FINISHED, 0, Reason.DONE)
+            elif not self.extended:
+                # Still warm enough: nothing to reheat, so keep experimenting until the
+                # room cools to the return temperature or back-by arrives.
+                self.extended = True
+                self._step = None
 
         if self._phase is Phase.RECOVERING:
             if window_open:

@@ -107,6 +107,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "phase": room.phase,
             "back_by": room.back_by.isoformat() if room.back_by else None,
             "recovery_starts": planner.recovery_start.isoformat() if planner else None,
+            "extended": planner.extended if planner else False,
             "valve": decision.valve if decision else None,
             "reason": str(decision.reason) if decision else None,
             "minutes": room.seance_minutes,
