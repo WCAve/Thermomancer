@@ -151,6 +151,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         if until := room_saved.get("override_until"):
             room.override_until = dt_util.parse_datetime(until)
             room.override_target = room_saved.get("override_target")
+        room.hold_target = room_saved.get("hold_target")
+        room.hold_preset = room_saved.get("hold_preset")
+        if room.hold_target is None and room_saved and not room.use_schedule:
+            # Before 0.10.5 every room followed a schedule. Without one, keep the
+            # temperature it had when the update came in.
+            now = dt_util.now()
+            if room.override_until is not None and now < room.override_until:
+                room.hold_target = room.override_target
+            else:
+                room.hold_preset = room.schedule.preset_at(now)
+                room.hold_target = room.presets[room.hold_preset]
         data.rooms[subentry.subentry_id] = room
 
     # Still holding a TRV means Home Assistant stopped without letting go of it (the
@@ -336,6 +347,8 @@ def _state(data: ThermomancerData) -> dict:
             "schedule": [e.as_dict() for e in room.schedule.entries],
             "override_target": room.override_target,
             "override_until": room.override_until.isoformat() if room.override_until else None,
+            "hold_target": room.hold_target,
+            "hold_preset": room.hold_preset,
         }
         for room_id, room in data.rooms.items()
     }
