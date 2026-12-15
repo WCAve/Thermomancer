@@ -32,8 +32,10 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   thermostat integrations (such as Versatile Thermostat); the user disables those by hand.
   Heating control is on by default; the per-room option *Learn only* (`learn_only`) switches
   it off. It starts with the PI controller; the predictive planner is only used once the
-  model has passed a week of shadow mode. The thermostat's Off holds `comfort_min`, and Heat
-  goes back to the schedule. A séance takes precedence over heating control.
+  model has passed a week of shadow mode. The thermostat's Off holds `comfort_min`; Heat holds
+  the temperature the user set. A schedule only applies when the user switched on the
+  per-room option *Follow a schedule* (`use_schedule`, off by default): never add
+  behaviour that changes a room's target by itself without an opt-in. A séance takes precedence over heating control.
 - While Thermomancer holds a TRV with both degree entities, the TRV's setpoint is 7 °C (the
   frost backstop) and the opening degree 100%; the valve is steered with the closing degree
   alone (position = 100 - closing). TRVs with only an opening degree are held at 30 °C.

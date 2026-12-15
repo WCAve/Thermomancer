@@ -6,6 +6,18 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-15
+
+### Changed
+
+- **No schedule unless you switch one on.** Until now every room silently followed a
+  built-in schedule (comfort from 07:00, eco from 23:00), so a temperature you set was
+  replaced every night and morning. Now a temperature or preset you set holds until you
+  change it, also across restarts. The schedule is a new room option, *Follow a
+  schedule*, off by default; existing rooms have it off and keep the temperature they
+  had when the update came in. `thermomancer.set_schedule` only works for a room that
+  follows a schedule.
+
 ## [0.10.4] - 2026-12-14
 
 ### Fixed

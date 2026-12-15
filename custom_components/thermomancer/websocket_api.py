@@ -68,7 +68,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
     planner = room.planner
     decision = room.decision
     plan = room.control_plan
-    next_change = room.schedule.next_change(dt_util.now())
+    next_change = room.next_change(dt_util.now())
     return {
         "id": room.id,
         "name": room.name,
@@ -131,7 +131,8 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "presets": room.presets,
             "override_until": room.override_until.isoformat() if room.override_until else None,
             "next_change": next_change.isoformat() if next_change else None,
-            "schedule": [e.as_dict() for e in room.schedule.entries],
+            "use_schedule": room.use_schedule,
+            "schedule": [e.as_dict() for e in room.schedule.entries] if room.use_schedule else [],
             "plan": None
             if plan is None
             else {

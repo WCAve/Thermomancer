@@ -170,7 +170,7 @@ class ThermomancerCard extends HTMLElement {
           <span class="name">${esc(this._config.title || room.name)}</span>
           <span class="temp">${fmt(r.room, 1)}<small> °C → ${fmt(c.target, 1)} °C</small></span>
         </div>
-        <div class="status">${esc(status)}${c.preset ? ` · ${esc(c.preset)}` : c.override_until ? " · manual" : ""}</div>
+        <div class="status">${esc(status)}${c.preset ? ` · ${esc(c.preset)}` : c.override_until || (c.use_schedule === false) ? " · manual" : ""}</div>
         ${svg}
         <div class="chips">${chips.map((x) => `<span>${esc(x)}</span>`).join("")}</div>
       </ha-card>`;

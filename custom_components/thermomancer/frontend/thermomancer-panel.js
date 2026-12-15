@@ -369,7 +369,7 @@ class ThermomancerPanel extends HTMLElement {
       ["Valve", fmt(r.valve, 0, "%")],
       ["Other heat", fmt(r.power, 0, " W")],
       ["Window", r.window_detected ? "open <small>(detected from the temperature drop)</small>" : r.window_open ? "open" : "closed"],
-      ["Target", `${fmt(c.target, 1, " °C")} <small>${esc(c.preset || (c.override_until ? `manual until ${ago(c.override_until)}` : ""))}</small>`],
+      ["Target", `${fmt(c.target, 1, " °C")} <small>${esc(c.preset || (c.override_until ? `manual until ${ago(c.override_until)}` : c.use_schedule ? "" : "manual"))}</small>`],
       ["Heating", esc(control) + (c.safety_rule ? ` <small>(safety: ${esc(c.safety_rule)})</small>` : "")],
       ["Séance", s.planned ? `planned from ${esc(clockTime(s.start))} until ${esc(clockTime(s.back_by))}` : s.phase === "off" ? "off" : `${esc(s.phase)}, back by ${ago(s.back_by)}, ${s.extended ? "extended: room still warm" : `reheat from ${ago(s.recovery_starts)}`}`],
       ["Issues", room.issues.length ? `<span class="issues">${room.issues.map(esc).join(", ")}</span>` : "none"],
@@ -552,8 +552,9 @@ class ThermomancerPanel extends HTMLElement {
           ? [["Model correction", c.model_correction != null ? `${c.model_correction > 0 ? "+" : ""}${fmt(c.model_correction, 2, " °C/h")} <small>how far the model has been off over the last 2 hours; the planner adds it</small>` : "<small>not yet: needs an hour of replays</small>"]]
           : []),
         ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],
-        ["Next change", ago(c.next_change)],
-        ...sched,
+        ...(c.use_schedule
+          ? [["Next change", ago(c.next_change)], ...sched]
+          : [["Schedule", "off <small>holds what you set; switch on in the room's settings</small>"]]),
       ])}</section>`;
   }
 

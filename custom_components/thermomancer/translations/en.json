@@ -61,6 +61,7 @@
             "recovery_lead_minutes": "Start reheating this long before you're back",
             "comfort_temperature": "Comfort temperature",
             "eco_temperature": "Eco temperature",
+            "use_schedule": "Follow a schedule",
             "learn_only": "Learn only",
             "inside_doors": "Inside door sensors",
             "humidity_sensor": "Humidity sensor (for showers)"
@@ -74,7 +75,8 @@
             "airco_power": "Electrical power of the air conditioner. The model learns its effect per kilowatt.",
             "airco_defrost": "On while the unit defrosts. Those minutes are left out of learning.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
-            "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
+            "eco_temperature": "The Eco preset, and with a schedule whenever it says eco. 'Away' uses 'Never colder than'.",
+            "use_schedule": "Off (the default): the thermostat holds the temperature you set, day and night, until you change it. On: it follows the room's weekly schedule (set with the thermomancer.set_schedule action; comfort from 07:00 and eco from 23:00 until you set one), and a temperature you set lasts until the schedule's next change.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
             "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
             "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; the model learns how much heat it costs.",
@@ -103,6 +105,7 @@
             "recovery_lead_minutes": "Start reheating this long before you're back",
             "comfort_temperature": "Comfort temperature",
             "eco_temperature": "Eco temperature",
+            "use_schedule": "Follow a schedule",
             "learn_only": "Learn only",
             "inside_doors": "Inside door sensors",
             "humidity_sensor": "Humidity sensor (for showers)"
@@ -116,7 +119,8 @@
             "airco_power": "Electrical power of the air conditioner. The model learns its effect per kilowatt.",
             "airco_defrost": "On while the unit defrosts. Those minutes are left out of learning.",
             "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
-            "eco_temperature": "Used at night and whenever the schedule says eco. 'Away' uses 'Never colder than'.",
+            "eco_temperature": "The Eco preset, and with a schedule whenever it says eco. 'Away' uses 'Never colder than'.",
+            "use_schedule": "Off (the default): the thermostat holds the temperature you set, day and night, until you change it. On: it follows the room's weekly schedule (set with the thermomancer.set_schedule action; comfort from 07:00 and eco from 23:00 until you set one), and a temperature you set lasts until the schedule's next change.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
             "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
             "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; the model learns how much heat it costs.",
@@ -201,7 +205,7 @@
   "services": {
     "set_schedule": {
       "name": "Set schedule",
-      "description": "Replace a room's weekly schedule. Each entry switches to a preset (comfort, eco or away) at a time, on the listed days (every day when left out).",
+      "description": "Replace the weekly schedule of a room that has 'Follow a schedule' on. Each entry switches to a preset (comfort, eco or away) at a time, on the listed days (every day when left out).",
       "fields": {
         "schedule": {
           "name": "Schedule",
@@ -233,6 +237,9 @@
     }
   },
   "exceptions": {
+    "schedule_disabled": {
+      "message": "{room} doesn't follow a schedule. Switch on 'Follow a schedule' in the room's settings first."
+    },
     "invalid_schedule": {
       "message": "That schedule can't be used: {error}."
     },

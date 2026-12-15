@@ -38,6 +38,7 @@ from .const import (
     CONF_RETURN_TEMPERATURE,
     CONF_TEMPERATURE_SENSOR,
     CONF_TRV,
+    CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_OPENING,
     CONF_WINDOW_DETECTION,
@@ -229,6 +230,7 @@ class Room:
         self.shower_detector = ShowerDetector()
         self._doors_were_open = False
         self._quiet_until: datetime | None = None
+        self.use_schedule = bool(cfg.get(CONF_USE_SCHEDULE, False))
         self.presets = {
             PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
             PRESET_ECO: float(cfg.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)),
@@ -282,6 +284,10 @@ class Room:
         self.schedule = Schedule()
         self.override_target: float | None = None
         self.override_until: datetime | None = None
+        # Without a schedule: the temperature Heat holds until it's changed, and the
+        # preset it came from (None for a temperature set by hand).
+        self.hold_target: float | None = None
+        self.hold_preset: str | None = None
         self.control_plan: Plan | None = None
         # °C per hour the planner adds for how far the model has lately been off, and
         # since when the target has stayed the same (the correction waits for that).
@@ -385,10 +391,23 @@ class Room:
         """Target temperature at a moment: off, a manual override, else the schedule."""
         if not self.hvac_on:
             return self.comfort_min
+        if not self.use_schedule:
+            return self.held_target
         if self.override_until is not None and when < self.override_until:
             assert self.override_target is not None
             return self.override_target
         return self.presets[self.schedule.preset_at(when)]
+
+    def next_change(self, now: datetime) -> datetime | None:
+        """When the schedule next changes the target (never without a schedule)."""
+        return self.schedule.next_change(now) if self.use_schedule else None
+
+    @property
+    def held_target(self) -> float:
+        """What Heat holds without a schedule (comfort until something is set)."""
+        if self.hold_target is None:
+            return self.presets[PRESET_COMFORT]
+        return min(self.comfort_max, max(self.comfort_min, self.hold_target))
 
     @property
     def current_target(self) -> float:
@@ -397,20 +416,25 @@ class Room:
 
     @property
     def current_preset(self) -> str | None:
-        """The schedule's preset now, or None during a manual override."""
+        """The preset in force now, or None for a temperature set by hand."""
         now = dt_util.now()
         if not self.hvac_on:
             return None
+        if not self.use_schedule:
+            return PRESET_COMFORT if self.hold_target is None else self.hold_preset
         if self.override_until is not None and now < self.override_until:
             return None
         return self.schedule.preset_at(now)
 
-    def set_override(self, target: float) -> None:
-        """Hold a temperature until the schedule's next change."""
+    def set_override(self, target: float, preset: str | None = None) -> None:
+        """Hold a temperature: until it's changed, or with a schedule until its next change."""
         now = dt_util.now()
         target = min(self.comfort_max, max(self.comfort_min, target))
-        self.override_target = target
-        self.override_until = self.schedule.next_change(now) or now + timedelta(hours=24)
+        if not self.use_schedule:
+            self.hold_target, self.hold_preset = target, preset
+        else:
+            self.override_target = target
+            self.override_until = self.schedule.next_change(now) or now + timedelta(hours=24)
         self.save_state()
         self.replan_now()
         self.notify_listeners()
@@ -1060,9 +1084,10 @@ class Room:
         return wish
 
     async def async_set_hvac(self, on: bool) -> None:
-        """Heat (follow the schedule) or off (hold comfort_min).
+        """Heat (the temperature set, or the schedule) or off (hold comfort_min).
 
-        Heat goes back to the schedule, or to a manual temperature that is still running.
+        Heat goes back to the temperature that was set or, with a schedule, to the
+        schedule or a manual temperature that is still running.
         Either one also restarts control that stopped itself.
         """
         # In Learn only the mode is only remembered: the room heats once Learn only

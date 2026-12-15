@@ -168,7 +168,7 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         """How control is doing."""
         room = self.room
         p = room.control_plan
-        next_change = room.schedule.next_change(dt_util.now())
+        next_change = room.next_change(dt_util.now())
         decision = room.decision
         return {
             "seance_active": room.seance_active,
@@ -192,7 +192,8 @@ class RoomThermostat(RoomEntity, ClimateEntity):
             "planned_temperature": [round(t, 2) for t in p.temperatures[5::6]] if p else None,
             "override_until": room.override_until.isoformat() if room.override_until else None,
             "next_change": next_change.isoformat() if next_change else None,
-            "schedule": [e.as_dict() for e in room.schedule.entries],
+            "use_schedule": room.use_schedule,
+            "schedule": [e.as_dict() for e in room.schedule.entries] if room.use_schedule else [],
         }
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
@@ -208,25 +209,31 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         await self.async_set_hvac_mode(HVACMode.OFF)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Hold a temperature until the next schedule change; switches Off to Heat."""
+        """Hold a temperature (with a schedule: until its next change); Off becomes Heat."""
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is not None:
             await self._heat_at(float(temperature))
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Hold a preset's temperature until the next schedule change; switches Off to Heat."""
-        await self._heat_at(self.room.presets[preset_mode])
+        """Hold a preset's temperature (with a schedule: until its next change)."""
+        await self._heat_at(self.room.presets[preset_mode], preset_mode)
 
-    async def _heat_at(self, temperature: float) -> None:
+    async def _heat_at(self, temperature: float, preset: str | None = None) -> None:
         room = self.room
         if not room.hvac_on:
             if not room.learn_only:
                 await self.async_set_hvac_mode(HVACMode.HEAT)
             else:
                 room.hvac_on = True
-        room.set_override(temperature)
+        room.set_override(temperature, preset)
 
     async def async_set_schedule(self, schedule: list[dict[str, Any]]) -> None:
-        """Replace the weekly schedule."""
+        """Replace the weekly schedule (only for a room that follows one)."""
+        if not self.room.use_schedule:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="schedule_disabled",
+                translation_placeholders={"room": self.room.name},
+            )
         try:
             entries = [ScheduleEntry.from_dict(e) for e in schedule]
         except (KeyError, ValueError) as err:

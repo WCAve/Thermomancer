@@ -36,6 +36,7 @@ from .const import (
     CONF_SUPPLY_SENSOR,
     CONF_TEMPERATURE_SENSOR,
     CONF_TRV,
+    CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_OPENING,
     CONF_WINDOW_DETECTION,
@@ -174,6 +175,9 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
             vol.Required(
                 CONF_ECO_TEMPERATURE, default=d.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)
             ): _temp(FROST_PROTECTION, HARD_MAX_TEMPERATURE),
+            vol.Required(
+                CONF_USE_SCHEDULE, default=d.get(CONF_USE_SCHEDULE, False)
+            ): selector.BooleanSelector(),
             vol.Required(
                 CONF_LEARN_ONLY, default=d.get(CONF_LEARN_ONLY, False)
             ): selector.BooleanSelector(),

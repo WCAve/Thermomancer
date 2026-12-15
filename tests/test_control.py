@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import PropertyMock, patch
 
 import pytest
@@ -109,7 +110,7 @@ async def test_off_holds_the_minimum_and_heat_restores(hass: HomeAssistant, free
 
 async def test_heat_after_off_follows_the_schedule(hass: HomeAssistant, freezer) -> None:
     """Off on Friday, Heat on Monday night: the schedule, not Friday's temperature."""
-    await setup(hass, learn_only=False)
+    await setup(hass, learn_only=False, use_schedule=True)
     await hass.services.async_call(
         "thermomancer",
         "set_schedule",
@@ -253,7 +254,7 @@ async def test_control_survives_reload(hass: HomeAssistant, freezer) -> None:
 
 
 async def test_set_schedule_service(hass: HomeAssistant) -> None:
-    await setup(hass)
+    await setup(hass, use_schedule=True)
     await hass.services.async_call(
         "thermomancer",
         "set_schedule",
@@ -273,7 +274,7 @@ async def test_set_schedule_service(hass: HomeAssistant) -> None:
 
 
 async def test_override_and_preset(hass: HomeAssistant) -> None:
-    await setup(hass)
+    await setup(hass, use_schedule=True)
     await _set_target(hass, 23.5)
     state = hass.states.get(CLIMATE)
     assert state.attributes["temperature"] == 23.5
@@ -525,3 +526,82 @@ async def test_valve_position_sensor_shows_the_real_opening(hass: HomeAssistant,
 async def test_valve_position_is_unknown_while_the_trv_regulates(hass: HomeAssistant) -> None:
     await setup(hass)  # Learn only: Thermomancer doesn't hold the TRV
     assert hass.states.get("sensor.woonkamer_valve_position").state == "unknown"
+
+
+async def test_without_a_schedule_the_set_temperature_holds(hass: HomeAssistant) -> None:
+    """The default: no schedule. What you set stays, also across 23:00 and 07:00."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    entry, room_id, _ = await setup(hass, learn_only=False)
+    room = entry.runtime_data.rooms[room_id]
+    state = hass.states.get(CLIMATE)
+    assert state.attributes["temperature"] == 21.0  # comfort until something is set
+    assert state.attributes["use_schedule"] is False
+    assert state.attributes["next_change"] is None
+    await _set_target(hass, 22.5)
+    now = dt_util.now()
+    assert all(room.target_at(now + timedelta(hours=h)) == 22.5 for h in range(0, 49))
+    assert hass.states.get(CLIMATE).attributes["preset_mode"] is None
+    await hass.services.async_call(
+        "climate", "set_preset_mode", {"entity_id": CLIMATE, "preset_mode": "eco"}, blocking=True
+    )
+    assert all(room.target_at(now + timedelta(hours=h)) == 18.0 for h in range(0, 49))
+    state = hass.states.get(CLIMATE)
+    assert state.attributes["temperature"] == 18.0
+    assert state.attributes["preset_mode"] == "eco"
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "thermomancer",
+            "set_schedule",
+            {"entity_id": CLIMATE, "schedule": [{"time": "00:00", "preset": "eco"}]},
+            blocking=True,
+        )
+
+
+async def test_an_update_keeps_the_temperature_a_room_had(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """Rooms from before 0.10.5 stop following the schedule and keep their temperature."""
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.thermomancer.const import DOMAIN, SUBENTRY_ROOM
+
+    from .test_room import FakeHome
+
+    FakeHome(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Thermomancer",
+        minor_version=2,
+        data={"outdoor_sensor": "sensor.outdoor"},
+        subentries_data=[
+            {
+                "data": ROOM_DATA | {"learn_only": False},
+                "subentry_type": SUBENTRY_ROOM,
+                "title": "Woonkamer",
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    room_id = next(iter(entry.subentries))
+    until = dt_util.now() + timedelta(hours=5)
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.state"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.state",
+        "data": {
+            room_id: {
+                "format": 2,
+                "hvac_on": True,
+                "override_target": 23.0,
+                "override_until": until.isoformat(),
+            }
+        },
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    room = entry.runtime_data.rooms[room_id]
+    assert room.hold_target == 23.0
+    assert room.target_at(until + timedelta(hours=10)) == 23.0
