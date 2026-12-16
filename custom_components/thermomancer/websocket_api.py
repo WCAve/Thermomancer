@@ -132,6 +132,8 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "override_until": room.override_until.isoformat() if room.override_until else None,
             "next_change": next_change.isoformat() if next_change else None,
             "use_schedule": room.use_schedule,
+            "use_model": room.use_model,
+            "curve_n": round(room.curve_n, 2),
             "schedule": [e.as_dict() for e in room.schedule.entries] if room.use_schedule else [],
             "plan": None
             if plan is None

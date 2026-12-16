@@ -36,6 +36,9 @@ CONF_RECOVERY_LEAD: Final = "recovery_lead_minutes"
 CONF_LEARN_ONLY: Final = "learn_only"
 # Off by default: Heat holds the temperature you set until you change it.
 CONF_USE_SCHEDULE: Final = "use_schedule"
+# On by default. Off: heating uses the PI controller with the default valve curve and
+# never the learned model (which is still learned and shown).
+CONF_USE_MODEL: Final = "use_model"
 CONF_WINDOW_DETECTION: Final = "window_detection"
 CONF_COMFORT_TEMPERATURE: Final = "comfort_temperature"
 CONF_ECO_TEMPERATURE: Final = "eco_temperature"
@@ -64,10 +67,10 @@ TICK_INTERVAL: Final = timedelta(minutes=1)
 # A sensor that has not reported for this long counts as stale.
 # A room sensor that reports only when the temperature changes can stay silent for over
 # an hour in a steady room. After QUIET_AFTER without a report the valve is kept at no
-# more than QUIET_VALVE (a dead sensor can't overheat the room; a live one reports as
+# more than QUIET_HEAT (a dead sensor can't overheat the room; a live one reports as
 # soon as that changes the temperature); after STALE_AFTER the sensor counts as dead.
 QUIET_AFTER: Final = timedelta(minutes=60)
-QUIET_VALVE: Final = 30.0
+QUIET_HEAT: Final = 30.0  # percent of full heat (through the valve curve)
 STALE_AFTER: Final = timedelta(hours=3)
 # While Thermomancer holds the valve, the TRV's own setpoint is pushed so its internal
 # regulation can't move the valve. A TRV with only an opening-degree entity is set high,

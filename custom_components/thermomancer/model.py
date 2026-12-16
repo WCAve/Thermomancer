@@ -95,8 +95,8 @@ SETTINGS = ("n", "night_start", "night_end")
 # The outdoor temperature at which e alone is the heat of a fully open valve.
 T_REF = 15.0
 # Valve curves tried in the first stage (n in phi), and the range refinement may use.
-VALVE_SHAPES = (1.0, 1.5, 2.0, 3.0, 4.0)
-VALVE_SHAPE_MAX = 8.0
+VALVE_SHAPES = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0)
+VALVE_SHAPE_MAX = 12.0
 # The pull on b, the loss to outside: towards a 30-hour time constant, about as strong
 # as a day of data, and never outside 3 to 200 hours.
 B_PRIOR = 1.0 / 30.0

@@ -180,3 +180,8 @@ def test_comfort_band_beats_targeting() -> None:
     for minute in range(9 * 60):
         p.decide(T0 + timedelta(minutes=minute), room=23.8)
         assert p.current_step.level <= 20
+
+
+def test_experiments_look_closely_at_small_openings() -> None:
+    assert all(level in (0, 100) or level <= 30 for level in LEVELS)
+    assert len([level for level in LEVELS if 0 < level <= 30]) >= 8

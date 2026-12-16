@@ -605,3 +605,20 @@ async def test_an_update_keeps_the_temperature_a_room_had(
     room = entry.runtime_data.rooms[room_id]
     assert room.hold_target == 23.0
     assert room.target_at(until + timedelta(hours=10)) == 23.0
+
+
+@pytest.mark.usefixtures("shadow_passed")
+async def test_a_room_without_the_model_keeps_to_the_pi(hass: HomeAssistant, freezer) -> None:
+    from custom_components.thermomancer.controller import DEFAULT_CURVE_N
+
+    entry, room_id, _ = await setup(hass, learn_only=False, use_model=False)
+    room = entry.runtime_data.rooms[room_id]
+    fit = fit_room(simulate(48, seed=3))
+    assert fit.confidence >= 60
+    room.model = fit
+    await _set_target(hass, 22.0)
+    await _heat(hass)
+    await tick(hass, freezer)
+    assert hass.states.get(CLIMATE).attributes["controller"] == "pi"
+    assert room.curve_n == DEFAULT_CURVE_N
+    assert room.learned_recovery_lead is None

@@ -38,6 +38,7 @@ from .const import (
     CONF_RETURN_TEMPERATURE,
     CONF_TEMPERATURE_SENSOR,
     CONF_TRV,
+    CONF_USE_MODEL,
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_OPENING,
@@ -59,7 +60,7 @@ from .const import (
     LEARNED_LEAD_MIN,
     PLANNER_MIN_CONFIDENCE,
     QUIET_AFTER,
-    QUIET_VALVE,
+    QUIET_HEAT,
     STALE_AFTER,
     TRV_FROST_BACKSTOP,
     TRV_SEANCE_SETPOINT,
@@ -68,15 +69,18 @@ from .controller import (
     PRESET_AWAY,
     PRESET_COMFORT,
     PRESET_ECO,
+    SAFE_HEAT,
     PIController,
     Plan,
     PlanInput,
     SafetyInput,
     Schedule,
     apply_safety,
+    curve_from_fit,
     forecast_pi,
     plan,
     targets,
+    valve_for_heat,
 )
 from .coverage import REGIMES
 from .coverage import suggestion as coverage_suggestion
@@ -231,6 +235,7 @@ class Room:
         self._doors_were_open = False
         self._quiet_until: datetime | None = None
         self.use_schedule = bool(cfg.get(CONF_USE_SCHEDULE, False))
+        self.use_model = bool(cfg.get(CONF_USE_MODEL, True))
         self.presets = {
             PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
             PRESET_ECO: float(cfg.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)),
@@ -486,12 +491,29 @@ class Room:
         )
 
     @property
+    def curve_n(self) -> float:
+        """The valve curve heating control works through (see controller.curve_from_fit)."""
+        return curve_from_fit(self.model if self.use_model else None, self.model_proven)
+
+    @property
+    def model_proven(self) -> bool:
+        """Good enough to steer heating: the planner's own condition."""
+        fit = self.model
+        return (
+            self.use_model
+            and fit is not None
+            and fit.usable
+            and fit.confidence >= PLANNER_MIN_CONFIDENCE
+            and self.shadow_passed
+        )
+
+    @property
     def learned_recovery_lead(self) -> timedelta | None:
         """Reheat lead from the model, once it has passed its accuracy gate.
 
         Worst case: the room and radiator have cooled to the bottom of the comfort band.
         """
-        if self.model is None or not self.model.gate_passed:
+        if not self.use_model or self.model is None or not self.model.gate_passed:
             return None
         r = self.readings
         minutes = self.model.warmup_minutes(
@@ -592,6 +614,7 @@ class Room:
             goals,
             correction,
             **self._ahead(now, r, H3),
+            curve_n=self.curve_n,
         )
 
     def _correction(self, now: datetime) -> float | None:
@@ -832,7 +855,7 @@ class Room:
             return
         valve = decision.valve
         if r.room_quiet:
-            valve = min(valve, QUIET_VALVE)
+            valve = min(valve, valve_for_heat(QUIET_HEAT, self.curve_n))
         await self._write_valve(valve, now)
 
     # ------------------------------------------------------------------- health
@@ -859,7 +882,7 @@ class Room:
         full_minutes = (now - self._full_since).total_seconds() / 60 if self._full_since else 0.0
         wanted = evaluate(
             HealthInput(
-                model_usable=fit is not None and fit.usable,
+                model_usable=self.use_model and fit is not None and fit.usable,
                 validated_rmse_3h=fit.rmse_3h if fit is not None else None,
                 recent_rmse_3h=recent.rmse_3h,
                 recent_scored_3h=recent.scored_3h,
@@ -1001,6 +1024,7 @@ class Room:
             window_open=r.window_open,
             frost=FROST_PROTECTION,
             hard_max=HARD_MAX_TEMPERATURE,
+            safe_valve=valve_for_heat(SAFE_HEAT, self.curve_n),
         )
         forced, rule = apply_safety(0.0, safety)
         self.safety_rule = rule
@@ -1025,7 +1049,7 @@ class Room:
         # Between plans, keep going for the last wish (retrying it if its write failed).
         valve, _ = apply_safety(self._wish or 0.0, safety)
         if r.room_quiet:
-            valve = min(valve, QUIET_VALVE)
+            valve = min(valve, valve_for_heat(QUIET_HEAT, self.curve_n))
         await self._write_valve(valve, now)
         short = r.t_room is not None and r.t_room < self.target_at(now) - OUT_OF_REACH_MARGIN
         if valve >= 99 and short:
@@ -1038,13 +1062,7 @@ class Room:
         assert r.t_room is not None
         fit = self.model
         p_kw = (r.heat_power or 0.0) / 1000
-        if (
-            fit is not None
-            and fit.usable
-            and fit.confidence >= PLANNER_MIN_CONFIDENCE
-            and self.shadow_passed
-            and r.t_radiator is not None
-        ):
+        if fit is not None and self.model_proven and r.t_radiator is not None:
             made = self._plan_made_at
             self.model_correction = self._correction(now)
             inp = PlanInput(
@@ -1079,9 +1097,9 @@ class Room:
         self._plan_made_at = None
         self.model_correction = None
         self.controller_kind = "pi"
-        wish = self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
+        heat = self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
         self.save_state()  # the PI's integral survives a restart
-        return wish
+        return valve_for_heat(heat, self.curve_n)
 
     async def async_set_hvac(self, on: bool) -> None:
         """Heat (the temperature set, or the schedule) or off (hold comfort_min).
@@ -1840,7 +1858,7 @@ class Room:
         """
         fit = self.model
         text = None
-        if fit is not None and fit.total_hours >= SUGGEST_AFTER_HOURS:
+        if self.use_model and fit is not None and fit.total_hours >= SUGGEST_AFTER_HOURS:
             text = coverage_suggestion(self.name, fit.coverage)
         self.seance_suggestion = text
         if text is None:

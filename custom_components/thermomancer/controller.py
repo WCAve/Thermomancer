@@ -39,7 +39,41 @@ W_ENERGY = 0.02
 W_MOVE = 0.05
 
 # Valve used when the room temperature can't be trusted: some heat, never a lot.
-SAFE_VALVE = 30.0
+# Heat share (percent of full heat) held while the room sensor is silent or dead.
+SAFE_HEAT = 30.0
+# Valve curve (heat share = 1 - (1 - u)^n) used until a room has learned its own: real
+# radiator valves give about half their heat at 10% open and nearly all of it at 25%.
+DEFAULT_CURVE_N = 7.0
+
+
+def valve_for_heat(heat: float, n: float = DEFAULT_CURVE_N) -> float:
+    """Valve opening (percent) that gives `heat` percent of full heat on curve n."""
+    share = min(1.0, max(0.0, heat / 100))
+    if share >= 1.0:
+        return 100.0
+    return round(100.0 * (1.0 - (1.0 - share) ** (1.0 / max(n, 1.0))), 1)
+
+
+SAFE_VALVE = valve_for_heat(SAFE_HEAT)
+# A room's own curve is trusted once it has this many hours at small openings.
+CURVE_MIN_HOURS = 4.0
+
+
+def curve_from_fit(fit: ModelFit | None, proven: bool = False) -> float:
+    """The room's learned valve curve once its model has passed shadow mode and has seen
+    enough small openings, else the default. A curve learned mostly from big openings
+    says little about the small ones, which is where the heat is decided, and an
+    unproven model can get it badly wrong (one fitted 20% open as a third of full heat
+    in a room where 20% gave all of it)."""
+    if (
+        fit is None
+        or not fit.usable
+        or not proven
+        or fit.coverage.get("part_open", 0.0) < CURVE_MIN_HOURS
+        or not math.isfinite(n := fit.coefficients.get("n", float("nan")))
+    ):
+        return DEFAULT_CURVE_N
+    return n
 
 
 # ------------------------------------------------------------------- schedule
@@ -224,7 +258,10 @@ def plan(fit: ModelFit, inp: PlanInput) -> Plan:
 
 @dataclass
 class PIController:
-    """Proportional-integral control on the room temperature, in valve percent.
+    """Proportional-integral control on the room temperature, in percent of full heat.
+
+    Its output goes through the valve curve (valve_for_heat) to become an opening, so
+    each percent asks for the same extra heat whether the valve is nearly shut or open.
 
     The integral ends up holding the valve opening the room needs to stay at its target
     (its heat loss), so it is kept across restarts and séances rather than learned anew
@@ -232,13 +269,13 @@ class PIController:
     up within a few hours instead of most of a day.
     """
 
-    kp: float = 40.0  # % per °C below target
-    ki: float = 16.0  # % per °C·hour
+    kp: float = 40.0  # % of full heat per °C below target
+    ki: float = 16.0  # % of full heat per °C·hour
     feed_forward: float = 50.0  # % less per kW of other heat
     integral: float = 0.0
 
     def update(self, target: float, t_room: float, p_kw: float, minutes: float) -> float:
-        """New valve percentage after `minutes` minutes."""
+        """New heat share (percent of full heat) after `minutes` minutes."""
         error = target - t_room
         raw = self.kp * error + self.integral - self.feed_forward * p_kw
         # Anti-windup: only integrate when not pushing against a limit, or when the
@@ -263,6 +300,7 @@ class SafetyInput:
     window_open: bool
     frost: float
     hard_max: float
+    safe_valve: float = SAFE_VALVE  # the opening that gives SAFE_HEAT
 
 
 def apply_safety(valve: float, s: SafetyInput) -> tuple[float, str | None]:
@@ -273,7 +311,7 @@ def apply_safety(valve: float, s: SafetyInput) -> tuple[float, str | None]:
     if s.window_open:
         return 0.0, "window_open"
     if s.room_stale or s.t_room is None:
-        return SAFE_VALVE, "sensor_stale"
+        return s.safe_valve, "sensor_stale"
     if s.t_room > s.hard_max:
         return 0.0, "too_hot"
     return min(100.0, max(0.0, valve)), None
@@ -300,6 +338,7 @@ def forecast_pi(
     door: float = 0.0,
     shower: float = 0.0,
     t_supply: float | None = None,
+    curve_n: float = DEFAULT_CURVE_N,
 ) -> list[float]:
     """Room temperature per step ahead with the PI controller doing what it will do.
 
@@ -309,7 +348,7 @@ def forecast_pi(
     pi = replace(pi)
     out = []
     for k, target in enumerate(goals):
-        u = pi.update(target, t_room, p_kw, STEP_SECONDS / 60) / 100
+        u = valve_for_heat(pi.update(target, t_room, p_kw, STEP_SECONDS / 60), curve_n) / 100
         t_room, t_rad = fit.step(
             t_room,
             t_rad,

@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
 
+from custom_components.thermomancer.const import QUIET_HEAT
+from custom_components.thermomancer.controller import valve_for_heat
+
 from .test_control import _set_target
 from .test_room import setup, start, tick
+
+CAP = round(valve_for_heat(QUIET_HEAT))
 
 
 async def test_a_quiet_sensor_keeps_the_seance_going_with_the_valve_capped(
@@ -20,7 +25,7 @@ async def test_a_quiet_sensor_keeps_the_seance_going_with_the_valve_capped(
         assert hass.states.get("switch.woonkamer_seance").state == "on"
         assert room.decision is not None
         if room.readings is not None and room.readings.room_quiet:
-            assert home.valve() == min(room.decision.valve, 30)
+            assert home.valve() == min(room.decision.valve, CAP)
     assert room.readings is not None and room.readings.room_quiet
     # Three hours without a report: the sensor counts as dead.
     await tick(hass, freezer, 62)
@@ -35,7 +40,7 @@ async def test_heating_control_caps_the_valve_while_the_sensor_is_quiet(
     await tick(hass, freezer, 5)
     assert home.valve() == 100  # 20 °C, aiming at 24
     await tick(hass, freezer, 60)
-    assert home.valve() == 30
+    assert home.valve() == CAP
     hass.states.async_set("sensor.room_temp", "20.0", force_update=True)
     await tick(hass, freezer)
     assert home.valve() == 100
