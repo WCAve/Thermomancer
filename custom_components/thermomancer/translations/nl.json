@@ -62,6 +62,7 @@
             "comfort_temperature": "Comforttemperatuur",
             "eco_temperature": "Ecotemperatuur",
             "use_schedule": "Een schema volgen",
+            "use_model": "Het geleerde model gebruiken",
             "learn_only": "Alleen leren",
             "inside_doors": "Sensoren binnendeuren",
             "humidity_sensor": "Vochtigheidssensor (voor douchen)"
@@ -77,6 +78,7 @@
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "eco_temperature": "De Eco-voorinstelling, en met een schema wanneer dat eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
             "use_schedule": "Uit (standaard): de thermostaat houdt de temperatuur die je instelt vast, dag en nacht, tot je hem verandert. Aan: hij volgt het weekschema van de kamer (in te stellen met de actie thermomancer.set_schedule; comfort vanaf 07:00 en eco vanaf 23:00 zolang je er geen instelt), en een temperatuur die je instelt geldt tot de volgende wissel in het schema.",
+            "use_model": "Aan (standaard): zodra het model van de kamer zich bewezen heeft, plant de verwarming er vooruit mee en bepaalt het wanneer het opwarmen begint, en de regeling gebruikt de klepcurve die het geleerd heeft. Uit: de verwarming gebruikt altijd de eenvoudige regelaar met een standaard klepcurve. Het model wordt nog wel geleerd en getoond, maar stuurt de radiator nooit, en Thermomancer stelt geen seances voor en waarschuwt niet voor afwijkingen. Handig voor een radiator die het model slecht ziet, bijvoorbeeld als de TRV er niet op zit.",
             "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
             "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
             "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; het model leert hoeveel warmte die kost.",
@@ -106,6 +108,7 @@
             "comfort_temperature": "Comforttemperatuur",
             "eco_temperature": "Ecotemperatuur",
             "use_schedule": "Een schema volgen",
+            "use_model": "Het geleerde model gebruiken",
             "learn_only": "Alleen leren",
             "inside_doors": "Sensoren binnendeuren",
             "humidity_sensor": "Vochtigheidssensor (voor douchen)"
@@ -121,6 +124,7 @@
             "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
             "eco_temperature": "De Eco-voorinstelling, en met een schema wanneer dat eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
             "use_schedule": "Uit (standaard): de thermostaat houdt de temperatuur die je instelt vast, dag en nacht, tot je hem verandert. Aan: hij volgt het weekschema van de kamer (in te stellen met de actie thermomancer.set_schedule; comfort vanaf 07:00 en eco vanaf 23:00 zolang je er geen instelt), en een temperatuur die je instelt geldt tot de volgende wissel in het schema.",
+            "use_model": "Aan (standaard): zodra het model van de kamer zich bewezen heeft, plant de verwarming er vooruit mee en bepaalt het wanneer het opwarmen begint, en de regeling gebruikt de klepcurve die het geleerd heeft. Uit: de verwarming gebruikt altijd de eenvoudige regelaar met een standaard klepcurve. Het model wordt nog wel geleerd en getoond, maar stuurt de radiator nooit, en Thermomancer stelt geen seances voor en waarschuwt niet voor afwijkingen. Handig voor een radiator die het model slecht ziet, bijvoorbeeld als de TRV er niet op zit.",
             "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
             "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
             "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; het model leert hoeveel warmte die kost.",

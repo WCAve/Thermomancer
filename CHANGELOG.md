@@ -6,6 +6,28 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
+### Changed
+
+- **Séances look closely at small valve openings.** Measured on your radiators, 20% open
+  already gives about full heat and 10% about half. Séance steps are now 2, 4, 6, 8, 10,
+  12, 15, 20, 25 or 30%, plus shut and the odd fully open step; a warm room gets 4% or
+  less. "Slightly open" data (needed for a séance suggestion) now means 1–35%.
+- **Heating control works through a valve curve.** The PI controller asks for a share
+  of full heat, and a curve turns that into an opening: a standard one (half the heat
+  at about 10%, nearly all of it by 25%) until a room's own learned curve has passed
+  shadow mode. Control used to be nearly on/off below 30%. The safe opening for a
+  silent or dead room sensor is now 30% of full heat (about 5% open) instead of 30% open,
+  which was almost full heat.
+- The model can learn steeper valve curves (up to n = 12).
+
+### Added
+
+- **Room option *Use the learned model*** (on by default). Off: the room always heats
+  with the PI controller and the standard curve, never the model, which is still
+  learned and shown; no séance suggestions or drift warnings for it.
+
 ## [0.10.5] - 2026-12-15
 
 ### Changed

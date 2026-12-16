@@ -32,7 +32,11 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   thermostat integrations (such as Versatile Thermostat); the user disables those by hand.
   Heating control is on by default; the per-room option *Learn only* (`learn_only`) switches
   it off. It starts with the PI controller; the predictive planner is only used once the
-  model has passed a week of shadow mode. The thermostat's Off holds `comfort_min`; Heat holds
+  model has passed a week of shadow mode. The PI works in heat share and goes through a
+  valve curve (`valve_for_heat`): the standard one, or the room's learned one once the
+  planner's own condition holds; valves give nearly full heat by ~20%, so safety and
+  cap openings are heat shares too. The room option *Use the learned model*
+  (`use_model`, on by default) keeps a room on the PI with the standard curve. The thermostat's Off holds `comfort_min`; Heat holds
   the temperature the user set. A schedule only applies when the user switched on the
   per-room option *Follow a schedule* (`use_schedule`, off by default): never add
   behaviour that changes a room's target by itself without an opt-in. A séance takes precedence over heating control.

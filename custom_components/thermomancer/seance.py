@@ -30,9 +30,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-# Valve levels used in experiments (percent). Small openings matter because
-# radiator valves pass most of their flow in the first part of their travel.
-LEVELS: tuple[int, ...] = (0, 10, 20, 35, 60, 100)
+# Valve levels used in experiments (percent). Radiator valves pass most of their flow
+# in the first part of their travel (on real radiators 20% already gives about full
+# heat), so experiments look closely at small openings and only check 100% now and then.
+LEVELS: tuple[int, ...] = (0, 2, 4, 6, 8, 10, 12, 15, 20, 25, 30, 100)
+# A step this far from the previous one carries a lot of information.
+FAR_STEP = 8
+# Warm rooms only get these openings or less; cold rooms at least the cold one.
+WARM_LEVEL = 4
+COLD_LEVEL = 20
 MIN_STEP = timedelta(minutes=30)
 MAX_STEP = timedelta(minutes=120)
 # A step aimed at missing data lasts at least this long: data coverage only counts
@@ -49,12 +55,8 @@ BAND_MARGIN = 0.3
 TARGET_SHARE = 0.75
 # Which kind of data each level produces (the coverage regimes).
 LEVEL_REGIME: dict[int, str] = {
-    0: "valve_closed",
-    10: "part_open",
-    20: "part_open",
-    35: "part_open",
-    60: "part_open",
-    100: "full_heat",
+    level: "valve_closed" if level == 0 else "full_heat" if level == 100 else "part_open"
+    for level in LEVELS
 }
 
 
@@ -154,16 +156,16 @@ class SeancePlanner:
         choices = [level for level in LEVELS if level != previous]
         # Don't plan heating steps when already warm, or closed steps when cold.
         if room >= self.settings.comfort_max - 0.5:
-            choices = [level for level in choices if level <= 20] or [0]
+            choices = [level for level in choices if level <= WARM_LEVEL] or [0]
         elif room <= self.settings.comfort_min + 0.5:
-            choices = [level for level in choices if level >= 35] or [100]
+            choices = [level for level in choices if level >= COLD_LEVEL] or [100]
         # Most steps go to data the model still lacks ...
         target = self._pick_target(choices)
         if target is not None:
             choices = [level for level in choices if LEVEL_REGIME[level] == target]
         # ... and big jumps are favoured: they carry the most information.
         if previous is not None:
-            far = [level for level in choices if abs(level - previous) >= 35]
+            far = [level for level in choices if abs(level - previous) >= FAR_STEP]
             if far and self._rng.random() < 0.7:
                 choices = far
         level = self._rng.choice(choices)

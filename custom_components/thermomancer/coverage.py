@@ -42,17 +42,18 @@ REGIMES: tuple[Regime, ...] = (
     Regime(
         "valve_closed",
         0.0,
-        0.05,
+        0.005,
         6.0,
         "the room cooling with the valve shut",
         "how fast the radiator and the room lose heat, which tells when to stop heating",
     ),
+    # Up to 35%: above that a radiator valve gives (nearly) full heat anyway.
     Regime(
         "part_open",
-        0.1,
-        0.7,
+        0.01,
+        0.35,
         4.0,
-        "the valve partly open",
+        "the valve slightly open (up to a third)",
         "how much heat small valve openings give, which matters most for holding a temperature",
     ),
 )

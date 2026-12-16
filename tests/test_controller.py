@@ -128,3 +128,32 @@ def test_safety_rules() -> None:
     frost_and_window = base | {"t_room": 11.0, "window_open": True}
     assert apply_safety(0, SafetyInput(**frost_and_window)) == (100.0, "frost")
     assert apply_safety(80, SafetyInput(**base | {"t_room": 28.0})) == (0.0, "too_hot")
+
+
+def test_the_valve_curve_turns_heat_into_small_openings() -> None:
+    from custom_components.thermomancer.controller import DEFAULT_CURVE_N, valve_for_heat
+
+    assert valve_for_heat(0) == 0
+    assert valve_for_heat(100) == 100
+    # Half the heat at about 10%, nearly all of it by a quarter open.
+    assert 8 <= valve_for_heat(50) <= 11
+    assert valve_for_heat(90) <= 30
+    assert valve_for_heat(50, 1.0) == 50  # a straight valve stays straight
+    assert DEFAULT_CURVE_N > 1
+
+
+def test_a_learned_curve_is_used_once_small_openings_are_known() -> None:
+    from custom_components.thermomancer.controller import DEFAULT_CURVE_N, curve_from_fit
+    from custom_components.thermomancer.model import ModelFit
+
+    def fit(hours: float) -> ModelFit:
+        return ModelFit(
+            coefficients={"a": 0.1, "e": 10.0, "n": 3.0},
+            status="fitted",
+            coverage={"full_heat": 5.0, "valve_closed": 9.0, "part_open": hours},
+        )
+
+    assert curve_from_fit(None) == DEFAULT_CURVE_N
+    assert curve_from_fit(fit(1.0), proven=True) == DEFAULT_CURVE_N
+    assert curve_from_fit(fit(5.0), proven=True) == 3.0
+    assert curve_from_fit(fit(5.0)) == DEFAULT_CURVE_N  # not through shadow mode yet

@@ -552,6 +552,7 @@ class ThermomancerPanel extends HTMLElement {
           ? [["Model correction", c.model_correction != null ? `${c.model_correction > 0 ? "+" : ""}${fmt(c.model_correction, 2, " °C/h")} <small>how far the model has been off over the last 2 hours; the planner adds it</small>` : "<small>not yet: needs an hour of replays</small>"]]
           : []),
         ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],
+        ["Valve curve", `${c.use_model === false ? "standard (model not used for heating)" : ""}${c.use_model === false ? "" : `n = ${fmt(c.curve_n, 1, "")}`} <small>50% heat at ${fmt(100 * (1 - Math.pow(0.5, 1 / (c.curve_n || 7))), 0, "%")} open</small>`],
         ...(c.use_schedule
           ? [["Next change", ago(c.next_change)], ...sched]
           : [["Schedule", "off <small>holds what you set; switch on in the room's settings</small>"]]),
