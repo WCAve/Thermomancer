@@ -1209,7 +1209,7 @@ class Room:
         self._pi_parts = {
             "gap": round(pi.kp * (target - r.t_room), 1),
             "held": round(pi.integral, 1),
-            "other_heat": round(-pi.feed_forward * p_kw, 1),
+            "other_heat": round(-pi.other_heat(p_kw), 1),
             "other_kw": round(p_kw, 2),
             "heat": round(heat, 1),
         }

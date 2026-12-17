@@ -571,7 +571,7 @@ class ThermomancerPanel extends HTMLElement {
         ${table([
           [short >= 0 ? `${fmt(short, 1, " °C")} below target` : `${fmt(-short, 1, " °C")} above target`, signed(p.gap)],
           ["Built up over time <small>(what the room has needed lately; rises while it's too cold, falls while it's too warm)</small>", signed(p.held)],
-          [`Other heat in the room: ${fmt(p.other_kw * 1000, 0, " W")} <small>(oven, PC, TV …: 50% less per kW)</small>`, signed(p.other_heat)],
+          [`Other heat in the room: ${fmt(p.other_kw * 1000, 0, " W")} <small>(oven, PC, TV …: 25% less per kW, at most 30%)</small>`, signed(p.other_heat)],
           [`<b>Heat asked</b>${raw < 0 ? " <small>(below zero counts as none)</small>" : raw > 100 ? " <small>(at most 100%)</small>" : ""}`, `<b>${pct(p.heat)}</b>`],
         ])}
         <p>${opening(p.heat, w.wish ?? w.valve, w.dead_band)}</p>${cap}`;

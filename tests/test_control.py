@@ -625,7 +625,7 @@ async def test_a_room_without_the_model_keeps_to_the_pi(hass: HomeAssistant, fre
 
 
 async def test_the_panel_can_say_why_the_valve_is_shut(hass: HomeAssistant, freezer) -> None:
-    """An oven running: the PI's request goes below zero and the valve stays shut."""
+    """An oven running takes off at most 30%: half a degree short waits, two degrees heat."""
     from custom_components.thermomancer.websocket_api import room_summary
 
     entry, room_id, home = await setup(hass, learn_only=False)
@@ -636,10 +636,14 @@ async def test_the_panel_can_say_why_the_valve_is_shut(hass: HomeAssistant, free
     why = room_summary(hass, room)["control"]["why"]
     assert why["by"] == "control" and why["controller"] == "pi"
     assert why["pi"]["other_kw"] == 1.6
-    assert why["pi"]["other_heat"] == -80.0
+    assert why["pi"]["other_heat"] == -30.0  # 1.6 kW x 25% = 40%, capped at 30%
     assert why["pi"]["gap"] == 20.0
-    assert why["pi"]["heat"] == 0.0
+    assert why["pi"]["heat"] == 0.0  # 20% short - 30% (nothing built up yet)
     assert home.valve() == 0
+    await _set_target(hass, 22.0)  # 2 °C short: 80% - 30% still asks for heat
+    await tick(hass, freezer, 5)
+    assert room_summary(hass, room)["control"]["why"]["pi"]["heat"] > 40
+    assert home.valve() > 12
 
 
 async def test_a_seance_says_which_test_it_runs(hass: HomeAssistant, freezer) -> None:

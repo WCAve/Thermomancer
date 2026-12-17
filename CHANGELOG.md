@@ -16,6 +16,13 @@ All notable changes to Thermomancer are documented here. The format follows
   holds back for other heat in the room (an oven at 1.6 kW takes off 80%), the heat it
   asks for, and the opening that gives that heat past the valve's dead band.
 
+### Changed
+
+- **Other heat sources no longer block heating.** The PI controller asked for 50% less
+  heat per kW of other heat, so a 1.6 kW oven cancelled 80% and kept the valve shut with
+  the room 0.7 °C below target. Now it is 25% per kW, at most 30%: much of an oven's heat
+  stays inside it or goes out through the hood, and it switches on and off.
+
 ## [0.12.0] - 2026-12-17
 
 ### Changed
