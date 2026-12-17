@@ -61,6 +61,7 @@ from .const import (
     PLANNER_MIN_CONFIDENCE,
     QUIET_AFTER,
     QUIET_HEAT,
+    QUIET_RADIATOR_CHANGE,
     STALE_AFTER,
     TRV_FROST_BACKSTOP,
     TRV_SEANCE_SETPOINT,
@@ -270,6 +271,9 @@ class Room:
         # The drift check only looks at forecasts from this unix time on: set when a new
         # version or a newly usable model replaces the one that made the older forecasts.
         self.drift_since: float = 0.0
+        # When the room sensor last reported, and the TRV's reading then.
+        self._room_reported_at: datetime | None = None
+        self._rad_at_report: float | None = None
         self.forecast_1h: float | None = None
         self.forecast_3h: float | None = None
         # Control
@@ -687,12 +691,23 @@ class Room:
         t_room = _float(room_state)
         silent = now - room_state.last_reported if room_state is not None else None
         room_stale = t_room is None or silent is None or silent > STALE_AFTER
-        room_quiet = not room_stale and silent is not None and silent > QUIET_AFTER
         trv = get(self.trv)
         t_rad = None
         if trv is not None:
             raw = trv.attributes.get("current_temperature")
             t_rad = float(raw) if isinstance(raw, (int, float)) else None
+        reported = room_state.last_reported if room_state is not None else None
+        if reported != self._room_reported_at:
+            self._room_reported_at = reported
+            self._rad_at_report = t_rad
+        # A silent sensor in a steady room is just quiet: only when the TRV's own reading
+        # moves while the room sensor says nothing may the room sensor have died.
+        moved = (
+            t_rad is None
+            or self._rad_at_report is None
+            or abs(t_rad - self._rad_at_report) >= QUIET_RADIATOR_CHANGE
+        )
+        room_quiet = not room_stale and silent is not None and silent > QUIET_AFTER and moved
         powers = [p for p in (_float(get(e)) for e in self.heat_sources) if p is not None]
         airco = self._read_airco(t_room)
         return Readings(
