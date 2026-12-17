@@ -6,6 +6,17 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-17
+
+### Fixed
+
+- **A steady room no longer makes the valve jump.** A room sensor that reports only
+  changes goes silent when a room holds its temperature, and after an hour the valve
+  was cut to 5% "in case the sensor died", until the room dropped and the sensor
+  reported again. On the night of 16 December that cycled the bathroom radiator four
+  times while it couldn't even reach its target. Now a silent sensor is only suspect
+  when the TRV's own reading has moved 1 °C or more since the sensor's last report.
+
 ## [0.11.0] - 2026-12-16
 
 ### Changed
