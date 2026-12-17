@@ -131,15 +131,19 @@ def test_safety_rules() -> None:
 
 
 def test_the_valve_curve_turns_heat_into_small_openings() -> None:
-    from custom_components.thermomancer.controller import DEFAULT_CURVE_N, valve_for_heat
+    from custom_components.thermomancer.controller import (
+        DEFAULT_CURVE_N,
+        DEFAULT_DEAD_BAND,
+        valve_for_heat,
+    )
 
     assert valve_for_heat(0) == 0
     assert valve_for_heat(100) == 100
-    # Half the heat at about 10%, nearly all of it by a quarter open.
-    assert 8 <= valve_for_heat(50) <= 11
-    assert valve_for_heat(90) <= 30
-    assert valve_for_heat(50, 1.0) == 50  # a straight valve stays straight
-    assert DEFAULT_CURVE_N > 1
+    # Any heat at all starts past the dead band; half the heat a little further on.
+    assert valve_for_heat(1) > DEFAULT_DEAD_BAND
+    assert DEFAULT_DEAD_BAND < valve_for_heat(50) <= 25
+    assert valve_for_heat(50, 1.0, 0.0) == 50  # a straight valve stays straight
+    assert valve_for_heat(50, DEFAULT_CURVE_N, 20.0) > valve_for_heat(50)  # measured band
 
 
 def test_a_learned_curve_is_used_once_small_openings_are_known() -> None:

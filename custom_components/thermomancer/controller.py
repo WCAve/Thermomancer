@@ -41,17 +41,27 @@ W_MOVE = 0.05
 # Valve used when the room temperature can't be trusted: some heat, never a lot.
 # Heat share (percent of full heat) held while the room sensor is silent or dead.
 SAFE_HEAT = 30.0
-# Valve curve (heat share = 1 - (1 - u)^n) used until a room has learned its own: real
-# radiator valves give about half their heat at 10% open and nearly all of it at 25%.
-DEFAULT_CURVE_N = 7.0
+# The valve curve: no heat up to the dead band (percent open), then heat share =
+# 1 - (1 - x)^n over the rest of the travel (x = 0 at the dead band, 1 fully open). Real
+# radiator valves pass nothing below 12-15% and nearly all their heat by 25%; a room's
+# own dead band comes from the séance's opening test.
+DEFAULT_DEAD_BAND = 12.0
+DEFAULT_CURVE_N = 6.0
 
 
-def valve_for_heat(heat: float, n: float = DEFAULT_CURVE_N) -> float:
-    """Valve opening (percent) that gives `heat` percent of full heat on curve n."""
+def valve_for_heat(
+    heat: float, n: float = DEFAULT_CURVE_N, dead_band: float = DEFAULT_DEAD_BAND
+) -> float:
+    """Valve opening (percent) that gives `heat` percent of full heat."""
     share = min(1.0, max(0.0, heat / 100))
+    if share <= 0.0:
+        return 0.0
     if share >= 1.0:
         return 100.0
-    return round(100.0 * (1.0 - (1.0 - share) ** (1.0 / max(n, 1.0))), 1)
+    dead = min(90.0, max(0.0, dead_band))
+    x = 1.0 - (1.0 - share) ** (1.0 / max(n, 1.0))
+    # The TRV takes whole percents; any heat at all needs at least one past the dead band.
+    return float(max(round(dead + (100.0 - dead) * x), math.floor(dead) + 1))
 
 
 SAFE_VALVE = valve_for_heat(SAFE_HEAT)
@@ -339,6 +349,7 @@ def forecast_pi(
     shower: float = 0.0,
     t_supply: float | None = None,
     curve_n: float = DEFAULT_CURVE_N,
+    dead_band: float = DEFAULT_DEAD_BAND,
 ) -> list[float]:
     """Room temperature per step ahead with the PI controller doing what it will do.
 
@@ -348,7 +359,8 @@ def forecast_pi(
     pi = replace(pi)
     out = []
     for k, target in enumerate(goals):
-        u = valve_for_heat(pi.update(target, t_room, p_kw, STEP_SECONDS / 60), curve_n) / 100
+        heat = pi.update(target, t_room, p_kw, STEP_SECONDS / 60)
+        u = valve_for_heat(heat, curve_n, dead_band) / 100
         t_room, t_rad = fit.step(
             t_room,
             t_rad,

@@ -131,6 +131,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         room.seance_resume = bool(room_saved.get("seance_resume", False))
         room.shadow = ShadowScorer.from_dict(room_saved.get("shadow"))
         room.drift_since = float(room_saved.get("drift_since", 0.0))
+        for key in (
+            "valve_dead_band",
+            "opening_found",
+            "valve_measured_at",
+            "cool_tau_h",
+            "warmup_rate",
+            "warmup_delay_min",
+        ):
+            setattr(room, key, room_saved.get(key))
         if room_saved and room_saved.get("version") != version:
             # A new version brings a new model: its drift is judged on its own forecasts.
             room.drift_since = dt_util.now().timestamp()
@@ -241,7 +250,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             tz = dt_util.get_default_time_zone()
 
             def work() -> ModelFit:
-                return fit_room(db.fetch(room.id, since), now=now, tz=tz)
+                dead = room.valve_dead_band if room.opening_found else None
+                return fit_room(
+                    db.fetch(room.id, since),
+                    now=now,
+                    tz=tz,
+                    dead_band=(dead or 0.0) / 100,
+                )
 
             try:
                 fit = await hass.async_add_executor_job(work)
@@ -341,6 +356,12 @@ def _state(data: ThermomancerData) -> dict:
             "control_stopped": room.control_stopped,
             "pi_integral": room.pi_integral,
             "drift_since": room.drift_since,
+            "valve_dead_band": room.valve_dead_band,
+            "opening_found": room.opening_found,
+            "valve_measured_at": room.valve_measured_at,
+            "cool_tau_h": room.cool_tau_h,
+            "warmup_rate": room.warmup_rate,
+            "warmup_delay_min": room.warmup_delay_min,
             "version": data.version,
             "learn_since": room.learn_since,
             "suggested_at": room.suggested_at,

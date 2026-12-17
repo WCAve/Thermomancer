@@ -33,9 +33,9 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   Heating control is on by default; the per-room option *Learn only* (`learn_only`) switches
   it off. It starts with the PI controller; the predictive planner is only used once the
   model has passed a week of shadow mode. The PI works in heat share and goes through a
-  valve curve (`valve_for_heat`): the standard one, or the room's learned one once the
-  planner's own condition holds; valves give nearly full heat by ~20%, so safety and
-  cap openings are heat shares too. The room option *Use the learned model*
+  valve curve (`valve_for_heat`) that gives nothing up to the room's dead band (measured by
+  the séance's opening test, else 12%): the standard shape, or the room's learned one once
+  the planner's own condition holds. Safety and cap openings are heat shares too. The room option *Use the learned model*
   (`use_model`, on by default) keeps a room on the PI with the standard curve. The thermostat's Off holds `comfort_min`; Heat holds
   the temperature the user set. A schedule only applies when the user switched on the
   per-room option *Follow a schedule* (`use_schedule`, off by default): never add
@@ -55,7 +55,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
 ## Layout
 
 - `custom_components/thermomancer/`: the integration
-  - `seance.py`: experiment planner (random steps aimed at the coverage shortfall), pure Python (no HA imports), unit-tested
+  - `seance.py`: séance planner with targeted tests (valve opening/dead band, cool-down, warm-up), pure Python (no HA imports), unit-tested
   - `room.py`: per-room runtime: readings, recording, séance takeover and restore
   - `store.py`: SQLite observation store (`/config/thermomancer/observations.db`), nightly pruning, moves a corrupt file aside
   - `model.py`: room model fit, validation and prediction, numpy only (no HA imports), unit-tested

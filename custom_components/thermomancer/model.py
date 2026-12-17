@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, tzinfo
 from typing import Any
 
@@ -341,6 +341,7 @@ class ModelFit:
             + k.get("o", 0.0) * door
             + k.get("s", 0.0) * shower
         )
+        u = float(open_share(u, k.get("u0", 0.0)))
         phi = 1.0 - (1.0 - min(1.0, max(0.0, u))) ** k.get("n", 1.0)
         d_rad = (
             self.valve_gain(t_out, t_rad, hour, t_supply) * phi
@@ -352,8 +353,11 @@ class ModelFit:
     def valve_for(self, phi: float) -> float:
         """The valve opening (0..1) that gives this share of a fully open valve's heat."""
         n = self.coefficients.get("n", 1.0)
+        u0 = self.coefficients.get("u0", 0.0)
         phi = min(1.0, max(0.0, phi))
-        return 1.0 - (1.0 - phi) ** (1.0 / n)
+        if phi <= 0:
+            return 0.0
+        return u0 + (1.0 - u0) * (1.0 - (1.0 - phi) ** (1.0 / n))
 
     def warmup_minutes(
         self,
@@ -376,6 +380,17 @@ class ModelFit:
             if t_room >= target:
                 return n * STEP_SECONDS // 60
         return None
+
+
+def open_share(u: float | np.ndarray, u0: float) -> float | np.ndarray:
+    """How far past its dead band u0 (0..1) the valve is: 0 up to u0, 1 fully open.
+
+    A radiator valve passes nothing below some opening; the model's valve curve starts
+    there. u0 is the room's measured dead band (the opening test), 0 when unmeasured.
+    """
+    if u0 <= 0:
+        return u
+    return np.clip((u - u0) / (1.0 - u0), 0.0, 1.0)
 
 
 def valve_curve(u: float | np.ndarray, n: float) -> float | np.ndarray:
@@ -1040,11 +1055,27 @@ def _cross_validate(
     return m1, m3, p1, p3, clean
 
 
-def fit_room(rows: Iterable[Row], now: float | None = None, tz: tzinfo | None = None) -> ModelFit:
+def fit_room(
+    rows: Iterable[Row],
+    now: float | None = None,
+    tz: tzinfo | None = None,
+    dead_band: float = 0.0,
+) -> ModelFit:
     """Fit and validate one room's model from its stored rows.
 
     `tz` (the home's time zone) lets the model learn the building's night setback.
+    `dead_band` (0..1) is the room's measured valve dead band: the valve curve starts
+    there, so the model never credits a closed-in-effect valve with heat.
     """
+    result = _fit_and_validate(rows, now, tz, dead_band)
+    if result.coefficients:
+        result.coefficients["u0"] = round(dead_band, 4)
+    return result
+
+
+def _fit_and_validate(
+    rows: Iterable[Row], now: float | None, tz: tzinfo | None, dead_band: float
+) -> ModelFit:
     series = resample(rows, tz)
     result = ModelFit(fitted_at=now)
     if len(series) == 0:
@@ -1056,6 +1087,8 @@ def fit_room(rows: Iterable[Row], now: float | None = None, tz: tzinfo | None = 
     result.control_hours = round(float((known & ~series.in_seance).sum()) * DT_HOURS, 1)
     w = recency_weights(series, now)
     result.coverage = measure_coverage(series.step, series.u, series.usable, DT_HOURS)
+    if dead_band > 0:
+        series = replace(series, u=open_share(series.u, dead_band))
     known_out = series.t_out[~np.isnan(series.t_out)]
     result.default_outdoor = float(np.median(known_out)) if len(known_out) else None
     out = result.default_outdoor
