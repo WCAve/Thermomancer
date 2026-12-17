@@ -133,6 +133,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "next_change": next_change.isoformat() if next_change else None,
             "use_schedule": room.use_schedule,
             "use_model": room.use_model,
+            "why": _why(room),
             "dead_band": room.dead_band,
             "dead_band_measured": bool(room.opening_found),
             "opening_tested": room.valve_measured_at is not None,
@@ -200,6 +201,17 @@ async def _counts(hass: HomeAssistant, data) -> dict[str, int]:
             counts[room.id] = await hass.async_add_executor_job(data.store.count, room.id)
     hass.data[_COUNTS] = (time.monotonic(), counts)
     return counts
+
+
+def _why(room: Room) -> dict[str, Any]:
+    """Why the valve is where it is (see Room.why); who holds the TRV decides."""
+    if room.owner is None:
+        if room.learn_only:
+            return {"by": "trv"}
+        if room.control_stopped:
+            return {"by": "stopped", "reason": room.control_stopped}
+        return {"by": "released"}
+    return room.why or {"by": "starting"}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "thermomancer/rooms"})

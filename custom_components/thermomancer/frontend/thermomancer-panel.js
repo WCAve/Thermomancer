@@ -347,6 +347,7 @@ class ThermomancerPanel extends HTMLElement {
   _sections(room, hist) {
     return [
       this._now(room),
+      this._why(room),
       this._planner(room),
       this._confidence(room),
       this._telemetry(room, hist),
@@ -520,6 +521,67 @@ class ThermomancerPanel extends HTMLElement {
       ${bar("Skill", p.skill, "full when 30% better than “the temperature stays the same”")}
       ${bar("Data", p.volume, `full at 24 hours: séance hours, plus a third of every hour of normal heating (now ${fmt(m.seance_hours, 1)} + ${fmt(m.control_hours, 1)} ÷ 3 = ${fmt(m.seance_hours + m.control_hours / 3, 1)})`)}
       <p><small>Confidence is the weaker of accuracy and skill, times data. The planner takes over from the PI fallback at 60%.</small></p></section>`;
+  }
+
+  _why(room) {
+    const w = room.control.why || {};
+    const pct = (v) => fmt(v, 0, "%");
+    const signed = (v) => `${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), 0, "%")}`;
+    const opening = (heat, valve, dead) =>
+      heat <= 0
+        ? "Nothing asked, so the valve stays shut."
+        : `${pct(heat)} of full heat → ${pct(valve)} open <small>(the valve gives no heat up to ${pct(dead)}, so it starts above that)</small>.`;
+    const cap = w.quiet_cap != null && w.valve >= w.quiet_cap - 0.5
+      ? `<p>Capped at ${pct(w.quiet_cap)}: the room sensor has been silent for over an hour while the TRV's reading moved, so it may have died.</p>`
+      : "";
+    let body;
+    if (w.by === "trv") {
+      body = "<p>Learn only: the TRV regulates the room with its own thermostat; Thermomancer only watches.</p>";
+    } else if (w.by === "stopped") {
+      body = `<p>Heating control stopped (${esc(w.reason)}), so the radiator is in frost protection (valve shut). Press Heat or Off on the thermostat to start it again.</p>`;
+    } else if (w.by === "released" || w.by === "starting") {
+      body = "<p>Thermomancer isn't holding the TRV right now (starting up, or just let go): it's in frost protection, valve shut.</p>";
+    } else if (w.by === "safety") {
+      const rules = {
+        window_open: "A window is open (a sensor, or a sudden drop in temperature), so the valve is shut.",
+        frost: "Frost protection: the room is close to freezing, so the valve is fully open.",
+        too_hot: "The room is at the hard maximum of 27 °C, so the valve is shut.",
+        sensor_stale: `The room sensor hasn't reported for 3 hours (or is unavailable), so the valve holds a safe ${pct(w.valve)}.`,
+      };
+      body = `<p>${esc(rules[w.rule] || `Safety rule: ${w.rule}`)}</p>`;
+    } else if (w.by === "seance") {
+      const tests = {
+        opening: "the opening test: stepping the valve up from shut to find where heat starts",
+        cooldown: "the cool-down test: the valve stays shut while the room cools",
+        warmup: "the reheat (warm-up test): fully open until the room is back at the return temperature",
+      };
+      const reasons = {
+        too_warm: "The room is at the séance's warm limit (Never warmer than), so the valve is shut.",
+        too_cold: "The room is at the séance's cold limit (Never colder than), so the valve is fully open.",
+        window_open: "A window is open, so the valve is shut.",
+        done: "The séance is finishing.",
+      };
+      const extra = w.extended ? ` The room was still above ${fmt(w.return_temperature, 1, " °C")} when the reheat was due, so it keeps cooling instead.` : "";
+      body = `<p>Séance: ${esc(tests[w.test] || w.test)}.${extra}</p>${reasons[w.reason] ? `<p>${esc(reasons[w.reason])}</p>` : `<p>Valve ${pct(w.valve)}.</p>`}${cap}`;
+    } else if (w.by === "control" && w.controller === "pi" && w.pi) {
+      const p = w.pi;
+      const short = w.target - w.room;
+      const raw = p.gap + p.held + p.other_heat;
+      body = `<p>${w.hvac_on ? "" : "Off: holding the room at Never colder than. "}Target ${fmt(w.target, 1, " °C")}, room ${fmt(w.room, 1, " °C")}. The PI controller adds up how much heat to ask for:</p>
+        ${table([
+          [short >= 0 ? `${fmt(short, 1, " °C")} below target` : `${fmt(-short, 1, " °C")} above target`, signed(p.gap)],
+          ["Built up over time <small>(what the room has needed lately; rises while it's too cold, falls while it's too warm)</small>", signed(p.held)],
+          [`Other heat in the room: ${fmt(p.other_kw * 1000, 0, " W")} <small>(oven, PC, TV …: 25% less per kW, at most 30%)</small>`, signed(p.other_heat)],
+          [`<b>Heat asked</b>${raw < 0 ? " <small>(below zero counts as none)</small>" : raw > 100 ? " <small>(at most 100%)</small>" : ""}`, `<b>${pct(p.heat)}</b>`],
+        ])}
+        <p>${opening(p.heat, w.wish ?? w.valve, w.dead_band)}</p>${cap}`;
+    } else if (w.by === "control" && w.controller === "planner") {
+      body = `<p>Target ${fmt(w.target, 1, " °C")}, room ${fmt(w.room, 1, " °C")}. The planner chose ${pct(w.valve)} for the next half hour: what its model says keeps the room on target over the next hours (see the plan below).</p>${cap}`;
+    } else {
+      body = `<p>Valve ${pct(w.valve)}.</p>`;
+    }
+    const valve = room.readings?.valve;
+    return `<section><h2>Why the valve is at ${valve != null ? pct(valve) : "–"}</h2>${body}</section>`;
   }
 
   _controller(room) {

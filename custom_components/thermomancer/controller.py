@@ -281,13 +281,18 @@ class PIController:
 
     kp: float = 40.0  # % of full heat per °C below target
     ki: float = 16.0  # % of full heat per °C·hour
-    feed_forward: float = 50.0  # % less per kW of other heat
+    feed_forward: float = 25.0  # % less per kW of other heat (an oven, a PC) ...
+    feed_forward_max: float = 30.0  # ... but never more than this, so none blocks heating
     integral: float = 0.0
+
+    def other_heat(self, p_kw: float) -> float:
+        """How much less heat to ask for because of other heat in the room (percent)."""
+        return min(self.feed_forward_max, self.feed_forward * max(0.0, p_kw))
 
     def update(self, target: float, t_room: float, p_kw: float, minutes: float) -> float:
         """New heat share (percent of full heat) after `minutes` minutes."""
         error = target - t_room
-        raw = self.kp * error + self.integral - self.feed_forward * p_kw
+        raw = self.kp * error + self.integral - self.other_heat(p_kw)
         # Anti-windup: only integrate when not pushing against a limit, or when the
         # error points away from it.
         at_floor = raw <= 0.0
@@ -295,7 +300,7 @@ class PIController:
         if not (at_floor or at_ceiling) or (at_floor and error > 0) or (at_ceiling and error < 0):
             self.integral += self.ki * error * minutes / 60
             self.integral = min(100.0, max(-50.0, self.integral))
-        return min(100.0, max(0.0, self.kp * error + self.integral - self.feed_forward * p_kw))
+        return min(100.0, max(0.0, self.kp * error + self.integral - self.other_heat(p_kw)))
 
 
 # --------------------------------------------------------------------- safety
