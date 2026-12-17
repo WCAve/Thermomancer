@@ -174,7 +174,7 @@ Once merged, a year of three rooms takes a few tens of megabytes. The panel's CS
 
 Both ship with the integration; there is nothing to add under dashboard resources.
 
-- **Thermomancer** in the sidebar shows every room: what it's doing now, 6 hours to 30 days of telemetry with séances, heating control and missing data shaded, the séance timeline, the learned model with every coefficient explained, predictions against what really happened, how confidence is built up, the controller's plan for the next 6 hours, data health, and CSV/JSON export of the raw rows (one per minute, one per 5 minutes once merged).
+- **Thermomancer** in the sidebar shows every room: what it's doing now, **why the valve is where it is** (who decided: a séance and its test, a safety rule, the PI controller or the planner; for the PI the sum it made: how far below target, what it built up over time, how much it holds back for other heat such as an oven, the heat it asks for, and the opening that gives that past the valve's dead band), 6 hours to 30 days of telemetry with séances, heating control and missing data shaded, the séance timeline, the learned model with every coefficient explained, predictions against what really happened, how confidence is built up, the controller's plan for the next 6 hours, data health, and CSV/JSON export of the raw rows (one per minute, one per 5 minutes once merged).
 - **Thermomancer card** in the dashboard card picker shows a room's last 24 hours with the forecast, and opens the panel when clicked:
 
 ```yaml

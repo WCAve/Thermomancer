@@ -318,6 +318,10 @@ class Room:
         self._steady_since: datetime | None = None
         self.controller_kind: str | None = None
         self.safety_rule: str | None = None
+        # Why the valve is where it is, for the panel: who decided (séance, a safety
+        # rule, the PI controller or the planner) and the numbers it decided from.
+        self.why: dict[str, Any] | None = None
+        self._pi_parts: dict[str, float] | None = None
         self._pi = PIController()
         self._last_control: datetime | None = None
         # The controller's last wish before the safety rules, reused between plans.
@@ -897,8 +901,20 @@ class Room:
             await self._end_seance("the séance is complete")
             return
         valve = decision.valve
-        if r.room_quiet:
-            valve = min(valve, self.valve_for(QUIET_HEAT))
+        cap = self.valve_for(QUIET_HEAT) if r.room_quiet else None
+        if cap is not None:
+            valve = min(valve, cap)
+        self.why = {
+            "by": "seance",
+            "phase": str(decision.phase),
+            "test": str(self.planner.test),
+            "reason": str(decision.reason),
+            "room": r.t_room,
+            "return_temperature": self.planner.settings.return_temperature,
+            "extended": self.planner.extended,
+            "quiet_cap": cap,
+            "valve": valve,
+        }
         await self._write_valve(valve, now)
 
     def _take_results(self, now: datetime) -> None:
@@ -1107,6 +1123,7 @@ class Room:
             # A safety rule decides the valve. The controller sits it out (so the PI
             # doesn't wind up behind an open window) and plans afresh once it lets go.
             self._force_replan = True
+            self.why = {"by": "safety", "rule": rule, "valve": forced}
             await self._write_valve(forced, now)
             return
         due = (
@@ -1123,8 +1140,22 @@ class Room:
             self._force_replan = False
         # Between plans, keep going for the last wish (retrying it if its write failed).
         valve, _ = apply_safety(self._wish or 0.0, safety)
-        if r.room_quiet:
-            valve = min(valve, self.valve_for(QUIET_HEAT))
+        cap = self.valve_for(QUIET_HEAT) if r.room_quiet else None
+        if cap is not None:
+            valve = min(valve, cap)
+        self.why = {
+            "by": "control",
+            "controller": self.controller_kind,
+            "target": self.target_at(now),
+            "room": r.t_room,
+            "hvac_on": self.hvac_on,
+            "pi": self._pi_parts if self.controller_kind == "pi" else None,
+            "planned": self.control_plan.valve if self.control_plan else None,
+            "dead_band": self.dead_band,
+            "wish": self._wish,
+            "quiet_cap": cap,
+            "valve": valve,
+        }
         await self._write_valve(valve, now)
         short = r.t_room is not None and r.t_room < self.target_at(now) - OUT_OF_REACH_MARGIN
         if valve >= 99 and short:
@@ -1172,7 +1203,16 @@ class Room:
         self._plan_made_at = None
         self.model_correction = None
         self.controller_kind = "pi"
-        heat = self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
+        target = self.target_at(now)
+        heat = self._pi.update(target, r.t_room, p_kw, minutes)
+        pi = self._pi
+        self._pi_parts = {
+            "gap": round(pi.kp * (target - r.t_room), 1),
+            "held": round(pi.integral, 1),
+            "other_heat": round(-pi.feed_forward * p_kw, 1),
+            "other_kw": round(p_kw, 2),
+            "heat": round(heat, 1),
+        }
         self.save_state()  # the PI's integral survives a restart
         return self.valve_for(heat)
 

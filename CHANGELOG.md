@@ -6,6 +6,16 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-17
+
+### Added
+
+- **"Why the valve is at X%" on the panel.** Says who decided the valve (a séance and
+  its test, a safety rule, the PI controller or the planner) and, for the PI controller,
+  the sum: how far the room is below target, what it built up over time, how much it
+  holds back for other heat in the room (an oven at 1.6 kW takes off 80%), the heat it
+  asks for, and the opening that gives that heat past the valve's dead band.
+
 ## [0.12.0] - 2026-12-17
 
 ### Changed

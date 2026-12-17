@@ -622,3 +622,33 @@ async def test_a_room_without_the_model_keeps_to_the_pi(hass: HomeAssistant, fre
     assert hass.states.get(CLIMATE).attributes["controller"] == "pi"
     assert room.curve_n == DEFAULT_CURVE_N
     assert room.learned_recovery_lead is None
+
+
+async def test_the_panel_can_say_why_the_valve_is_shut(hass: HomeAssistant, freezer) -> None:
+    """An oven running: the PI's request goes below zero and the valve stays shut."""
+    from custom_components.thermomancer.websocket_api import room_summary
+
+    entry, room_id, home = await setup(hass, learn_only=False)
+    room = entry.runtime_data.rooms[room_id]
+    await _set_target(hass, 20.5)  # the room is at 20 °C: half a degree short
+    hass.states.async_set("sensor.pc_power", "1600")
+    await tick(hass, freezer, 5)
+    why = room_summary(hass, room)["control"]["why"]
+    assert why["by"] == "control" and why["controller"] == "pi"
+    assert why["pi"]["other_kw"] == 1.6
+    assert why["pi"]["other_heat"] == -80.0
+    assert why["pi"]["gap"] == 20.0
+    assert why["pi"]["heat"] == 0.0
+    assert home.valve() == 0
+
+
+async def test_a_seance_says_which_test_it_runs(hass: HomeAssistant, freezer) -> None:
+    from custom_components.thermomancer.websocket_api import room_summary
+
+    entry, room_id, _ = await setup(hass)
+    room = entry.runtime_data.rooms[room_id]
+    await start(hass, hours=11)
+    await tick(hass, freezer, 2)
+    why = room_summary(hass, room)["control"]["why"]
+    assert why["by"] == "seance"
+    assert why["test"] in ("opening", "cooldown")
