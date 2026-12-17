@@ -78,6 +78,8 @@ def test_the_pi_forecast_follows_the_target() -> None:
 
 @pytest.mark.usefixtures("enable_custom_integrations")
 async def test_forecast_sensors_follow_heating_control(hass: HomeAssistant, freezer) -> None:
+    # A fixed time of day, away from the nightly relearn (which replaces the model).
+    freezer.move_to("2026-12-14 08:00:00+01:00")
     entry, room_id, _ = await setup(hass, learn_only=False)
     room = entry.runtime_data.rooms[room_id]
     # Let the startup learning finish first, or it can replace this model mid-test.

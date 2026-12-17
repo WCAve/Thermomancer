@@ -111,9 +111,7 @@ class SeancePhaseSensor(RoomEntity, SensorEntity):
             attrs["recovery_starts"] = planner.recovery_start.isoformat()
             attrs["extended"] = planner.extended
             attrs["still_missing_hours"] = planner.remaining
-            if (step := planner.current_step) is not None:
-                attrs["step_until"] = step.until.isoformat()
-                attrs["step_target"] = step.target
+            attrs["test"] = str(planner.test)
         elif self.room.seance_planned and self.room.seance_start is not None:
             attrs["starts"] = self.room.seance_start.isoformat()
             if self.room.back_by is not None:

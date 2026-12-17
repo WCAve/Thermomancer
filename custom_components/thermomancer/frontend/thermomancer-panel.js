@@ -284,11 +284,16 @@ class ThermomancerPanel extends HTMLElement {
     if (s.planned) {
       status = `<p><strong>Planned:</strong> starts ${esc(clockTime(s.start))}, room back to ${fmt(room.limits.return_temperature, 1, " °C")} by ${esc(clockTime(s.back_by))}.</p>`;
     } else if (s.phase !== "off") {
-      const aim = s.target ? `, now gathering data with ${esc(REGIME_NAMES[s.target] || s.target)}` : "";
+      const TESTS = {
+        opening: "measuring where the valve starts to give heat (small steps up from shut)",
+        cooldown: "letting the room cool with the valve shut",
+        warmup: "reheating, and measuring how fast the room warms",
+      };
+      const aim = s.test ? `: ${esc(TESTS[s.test] || s.test)}` : "";
       const missing = Object.entries(s.still_missing || {})
         .map(([k, h]) => `${esc(REGIME_NAMES[k] || k)} ${fmt(h, 1)} h`)
         .join(", ");
-      status = `<p><strong>Running:</strong> ${esc(MODE_NAMES[`seance_${s.phase}`] || s.phase)}${aim}. ${s.extended ? `The room is still warm, so it keeps experimenting until it cools to ${fmt(room.limits.return_temperature, 1, " °C")}` : `Reheating from ${esc(clockTime(s.recovery_starts))}`}, back by ${esc(clockTime(s.back_by))}.</p>
+      status = `<p><strong>Running:</strong> ${esc(MODE_NAMES[`seance_${s.phase}`] || s.phase)}${aim}. ${s.extended ? `The room is still warm, so it keeps cooling until it reaches ${fmt(room.limits.return_temperature, 1, " °C")}` : `Reheating from ${esc(clockTime(s.recovery_starts))}`}, back by ${esc(clockTime(s.back_by))}.</p>
         ${missing ? `<p><small>Still short after this séance so far: ${missing}.</small></p>` : ""}`;
     } else {
       status = `<p class="empty">No séance planned.</p>`;
@@ -552,7 +557,12 @@ class ThermomancerPanel extends HTMLElement {
           ? [["Model correction", c.model_correction != null ? `${c.model_correction > 0 ? "+" : ""}${fmt(c.model_correction, 2, " °C/h")} <small>how far the model has been off over the last 2 hours; the planner adds it</small>` : "<small>not yet: needs an hour of replays</small>"]]
           : []),
         ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],
-        ["Valve curve", `${c.use_model === false ? "standard (model not used for heating)" : ""}${c.use_model === false ? "" : `n = ${fmt(c.curve_n, 1, "")}`} <small>50% heat at ${fmt(100 * (1 - Math.pow(0.5, 1 / (c.curve_n || 7))), 0, "%")} open</small>`],
+        ["Valve opens at", c.dead_band_measured
+          ? `${fmt(c.dead_band, 0, "%")} <small>measured: no heat up to there</small>`
+          : `${fmt(c.dead_band, 0, "%")} <small>${c.opening_tested ? "standard: the opening test saw no rise" : "standard, until a séance measures it"}</small>`],
+        ["Valve curve", `${c.use_model === false ? "standard (model not used for heating)" : `n = ${fmt(c.curve_n, 1, "")}`} <small>50% heat at ${fmt(c.dead_band + (100 - c.dead_band) * (1 - Math.pow(0.5, 1 / (c.curve_n || 6))), 0, "%")} open</small>`],
+        ["Warm-up", c.warmup_rate != null ? `${fmt(c.warmup_rate, 1, " °C/h")} <small>after ${fmt(c.warmup_delay_min, 0, " min")}; times the séance's reheat</small>` : "<small>not measured yet</small>"],
+        ["Cooling", c.cool_tau_h != null ? `time constant ${fmt(c.cool_tau_h, 0, " h")} <small>to outside; longer holds heat better</small>` : "<small>not measured yet</small>"],
         ...(c.use_schedule
           ? [["Next change", ago(c.next_change)], ...sched]
           : [["Schedule", "off <small>holds what you set; switch on in the room's settings</small>"]]),

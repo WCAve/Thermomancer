@@ -67,6 +67,7 @@ from .const import (
     TRV_SEANCE_SETPOINT,
 )
 from .controller import (
+    DEFAULT_DEAD_BAND,
     PRESET_AWAY,
     PRESET_COMFORT,
     PRESET_ECO,
@@ -130,6 +131,8 @@ AIRCO_WINDOW_PAUSE = timedelta(minutes=15)
 WRITE_SETTLE = timedelta(minutes=3)
 # Séance suggestions: only once a room has recorded this long, and at most this often.
 SUGGEST_AFTER_HOURS = 24.0
+# The opening test runs again after this long (valves and pipework change slowly).
+REMEASURE_OPENING = timedelta(days=60)
 SUGGEST_EVERY = timedelta(days=7)
 # TRV settings that fight the frost backstop, by the ZHA entity's translation key.
 TRV_SETTING_KEYS = {
@@ -271,6 +274,16 @@ class Room:
         # The drift check only looks at forecasts from this unix time on: set when a new
         # version or a newly usable model replaces the one that made the older forecasts.
         self.drift_since: float = 0.0
+        # What the séance tests measured (see seance.py): the valve's dead band (percent;
+        # opening_found False when the TRV's reading never rose), when it was measured,
+        # the cooling time constant, and the warm-up's rate and delay.
+        self._taken_results: set[str] = set()
+        self.valve_dead_band: float | None = None
+        self.opening_found: bool | None = None
+        self.valve_measured_at: float | None = None
+        self.cool_tau_h: float | None = None
+        self.warmup_rate: float | None = None
+        self.warmup_delay_min: float | None = None
         # When the room sensor last reported, and the TRV's reading then.
         self._room_reported_at: datetime | None = None
         self._rad_at_report: float | None = None
@@ -500,6 +513,17 @@ class Room:
         return curve_from_fit(self.model if self.use_model else None, self.model_proven)
 
     @property
+    def dead_band(self) -> float:
+        """Percent open below which the valve gives no heat: measured, or the default."""
+        if self.opening_found and self.valve_dead_band is not None:
+            return self.valve_dead_band
+        return DEFAULT_DEAD_BAND
+
+    def valve_for(self, heat: float) -> float:
+        """The opening (percent) for this share of full heat, on the room's curve."""
+        return valve_for_heat(heat, self.curve_n, self.dead_band)
+
+    @property
     def model_proven(self) -> bool:
         """Good enough to steer heating: the planner's own condition."""
         fit = self.model
@@ -619,6 +643,7 @@ class Room:
             correction,
             **self._ahead(now, r, H3),
             curve_n=self.curve_n,
+            dead_band=self.dead_band,
         )
 
     def _correction(self, now: datetime) -> float | None:
@@ -864,14 +889,49 @@ class Room:
             now, conflict
         ):
             return
-        decision = self.decision = self.planner.decide(now, r.t_room, r.window_open)
+        decision = self.decision = self.planner.decide(
+            now, r.t_room, r.window_open, r.t_radiator, r.t_outdoor
+        )
+        self._take_results(now)
         if decision.phase is Phase.FINISHED:
             await self._end_seance("the séance is complete")
             return
         valve = decision.valve
         if r.room_quiet:
-            valve = min(valve, valve_for_heat(QUIET_HEAT, self.curve_n))
+            valve = min(valve, self.valve_for(QUIET_HEAT))
         await self._write_valve(valve, now)
+
+    def _take_results(self, now: datetime) -> None:
+        """Keep what the séance's tests found, as soon as each one finishes."""
+        assert self.planner is not None
+        new = {k: v for k, v in self.planner.results.items() if k not in self._taken_results}
+        if not new:
+            return
+        self._taken_results.update(new)
+        if "opening_found" in new:
+            self.opening_found = bool(new["opening_found"])
+            dead = new.get("dead_band", self.planner.results.get("dead_band"))
+            self.valve_dead_band = float(dead) if isinstance(dead, (int, float)) else None
+            self.valve_measured_at = now.timestamp()
+            if self.opening_found:
+                self.notify(
+                    f"The valve gives no heat up to {self.valve_dead_band:.0f}% open; heat "
+                    f"comes through by {self.valve_dead_band + 2:.0f}%. Heating control "
+                    "now uses that."
+                )
+            else:
+                self.notify(
+                    "The opening test found no rise in the TRV's reading up to 40% open (a "
+                    "TRV mounted away from the radiator can't see it). Heating control keeps "
+                    "the standard valve curve."
+                )
+        if (tau := new.get("cool_tau_h")) is not None:
+            self.cool_tau_h = float(tau)
+        if (rate := new.get("warmup_rate")) is not None:
+            self.warmup_rate = float(rate)
+            self.warmup_delay_min = float(new.get("warmup_delay_min") or 0.0)
+        _LOGGER.info("%s: séance test results %s", self.name, new)
+        self.save_state()
 
     # ------------------------------------------------------------------- health
 
@@ -1039,7 +1099,7 @@ class Room:
             window_open=r.window_open,
             frost=FROST_PROTECTION,
             hard_max=HARD_MAX_TEMPERATURE,
-            safe_valve=valve_for_heat(SAFE_HEAT, self.curve_n),
+            safe_valve=self.valve_for(SAFE_HEAT),
         )
         forced, rule = apply_safety(0.0, safety)
         self.safety_rule = rule
@@ -1064,7 +1124,7 @@ class Room:
         # Between plans, keep going for the last wish (retrying it if its write failed).
         valve, _ = apply_safety(self._wish or 0.0, safety)
         if r.room_quiet:
-            valve = min(valve, valve_for_heat(QUIET_HEAT, self.curve_n))
+            valve = min(valve, self.valve_for(QUIET_HEAT))
         await self._write_valve(valve, now)
         short = r.t_room is not None and r.t_room < self.target_at(now) - OUT_OF_REACH_MARGIN
         if valve >= 99 and short:
@@ -1114,7 +1174,7 @@ class Room:
         self.controller_kind = "pi"
         heat = self._pi.update(self.target_at(now), r.t_room, p_kw, minutes)
         self.save_state()  # the PI's integral survives a restart
-        return valve_for_heat(heat, self.curve_n)
+        return self.valve_for(heat)
 
     async def async_set_hvac(self, on: bool) -> None:
         """Heat (the temperature set, or the schedule) or off (hold comfort_min).
@@ -1502,9 +1562,16 @@ class Room:
                 comfort_max=self.comfort_max,
                 recovery_lead=self.effective_recovery_lead,
                 shortfall=self._shortfall(),
+                measure_opening=self.valve_measured_at is None
+                or now.timestamp() - self.valve_measured_at > REMEASURE_OPENING.total_seconds(),
+                warmup_rate=self.warmup_rate,
+                warmup_delay=timedelta(minutes=self.warmup_delay_min)
+                if self.warmup_delay_min is not None
+                else None,
             ),
             started=now,
         )
+        self._taken_results: set[str] = set()
         self._last_written = None
         self._conflicts.clear()
         self.seance_resume = True

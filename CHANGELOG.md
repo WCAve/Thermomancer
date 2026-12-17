@@ -6,6 +6,28 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-17
+
+### Changed
+
+- **Séances run targeted tests instead of random valve steps.** Random steps of half an
+  hour to two hours never settled and carried heat over from one step to the next. A
+  séance now runs:
+  - an **opening test** (the first time, and again after 60 days): from a settled, shut
+    radiator it opens the valve 4%, 6%, 8% ... up to 40%, 20 minutes each, until the TRV's
+    reading rises. That gives the room's *dead band*: the opening below which the valve
+    passes nothing. On 17 December both living room and bedroom gave nothing at 10-12% and
+    nearly full heat at 25%;
+  - a **cool-down test**: the valve stays shut and the room's cooling is measured;
+  - a **warm-up test**: the reheat measures the delay and how fast the room warms. Once
+    known, the reheat starts as late as it can, judged every minute from the room's
+    temperature, instead of a fixed time before *Back by*.
+- **Heating control and the model respect the dead band.** The valve curve gives no heat
+  up to the dead band (measured, else 12%) and half the heat about 10 points above it, so
+  control never asks for an opening that does nothing. The model's valve curve starts at
+  the measured dead band too.
+- The panel shows the dead band, the warm-up and the cooling for each room.
+
 ## [0.11.1] - 2026-12-17
 
 ### Fixed

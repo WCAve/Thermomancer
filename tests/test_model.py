@@ -413,3 +413,20 @@ def test_unexplained_steps_include_the_half_hour_after() -> None:
     assert bad[first]
     assert bad[first + model.UNEXPLAINED_AFTER_STEPS + 2]  # the shower's 3 steps, then 6 more
     assert not model._unexplained(series, frozenset({"shower"})).any()
+
+
+def test_a_dead_band_means_no_heat_below_it() -> None:
+    fit = ModelFit(
+        coefficients={"a": 0.1, "e": 10.0, "f": 0.5, "n": 2.0, "u0": 0.15},
+        status="fitted",
+    )
+    shut = fit.step(20.0, 25.0, 0.0, 7.0, 0.0)
+    assert fit.step(20.0, 25.0, 0.12, 7.0, 0.0) == shut
+    assert fit.step(20.0, 25.0, 0.3, 7.0, 0.0)[1] > shut[1]
+    assert fit.valve_for(0.0) == 0.0
+    assert fit.valve_for(0.01) > 0.15
+
+
+def test_fit_room_records_the_dead_band() -> None:
+    rows = simulate(24, seed=4)
+    assert fit_room(rows, now=rows[-1].ts, dead_band=0.12).coefficients["u0"] == 0.12
