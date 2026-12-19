@@ -45,6 +45,8 @@
           "data": {
             "name": "Naam",
             "temperature_sensor": "Temperatuursensor van de kamer",
+            "extra_temperature_sensors": "Meer temperatuursensoren",
+            "temperature_weights": "Verdeling",
             "trv": "Radiatorthermostaat (TRV)",
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
@@ -68,6 +70,8 @@
             "humidity_sensor": "Vochtigheidssensor (voor douchen)"
           },
           "data_description": {
+            "extra_temperature_sensors": "Optioneel. Andere temperatuursensoren in deze kamer, bijvoorbeeld een bij het bureau en een aan de andere kant. Thermomancer verwarmt op het gewogen gemiddelde van allemaal en slaat elke sensor apart op, zodat de verdeling later kan veranderen zonder dat het geleerde verloren gaat.",
+            "temperature_weights": "Optioneel. Eén gewicht per sensor, eerst de hoofdsensor en dan de andere in de volgorde hierboven, bijvoorbeeld 60, 30, 10. Ze hoeven niet op te tellen tot 100. Leeg: alle tellen even zwaar. Een sensor die onbeschikbaar is valt weg en de andere tellen dan zwaarder.",
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
@@ -91,6 +95,8 @@
           "data": {
             "name": "Naam",
             "temperature_sensor": "Temperatuursensor van de kamer",
+            "extra_temperature_sensors": "Meer temperatuursensoren",
+            "temperature_weights": "Verdeling",
             "trv": "Radiatorthermostaat (TRV)",
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
@@ -114,6 +120,8 @@
             "humidity_sensor": "Vochtigheidssensor (voor douchen)"
           },
           "data_description": {
+            "extra_temperature_sensors": "Optioneel. Andere temperatuursensoren in deze kamer, bijvoorbeeld een bij het bureau en een aan de andere kant. Thermomancer verwarmt op het gewogen gemiddelde van allemaal en slaat elke sensor apart op, zodat de verdeling later kan veranderen zonder dat het geleerde verloren gaat.",
+            "temperature_weights": "Optioneel. Eén gewicht per sensor, eerst de hoofdsensor en dan de andere in de volgorde hierboven, bijvoorbeeld 60, 30, 10. Ze hoeven niet op te tellen tot 100. Leeg: alle tellen even zwaar. Een sensor die onbeschikbaar is valt weg en de andere tellen dan zwaarder.",
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
@@ -135,7 +143,8 @@
       "error": {
         "comfort_band": "'Nooit kouder dan' moet lager zijn dan 'Nooit warmer dan'.",
         "return_outside_band": "De terugkomsttemperatuur moet tussen de twee grenzen liggen.",
-        "preset_outside_band": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen."
+        "preset_outside_band": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen.",
+        "weights": "Geef één gewicht per sensor (eerst de hoofdsensor), gescheiden door komma's, bijvoorbeeld 60, 30, 10."
       },
       "abort": {
         "reconfigure_successful": "Instellingen opgeslagen."

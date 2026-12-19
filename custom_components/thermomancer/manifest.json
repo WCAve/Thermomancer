@@ -3,7 +3,8 @@
   "name": "Thermomancer",
   "after_dependencies": [
     "frontend",
-    "panel_custom"
+    "panel_custom",
+    "recorder"
   ],
   "codeowners": [
     "@WCAve"
@@ -22,5 +23,5 @@
     "numpy>=1.26.0"
   ],
   "single_config_entry": true,
-  "version": "0.13.0"
+  "version": "0.14.0"
 }

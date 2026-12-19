@@ -31,6 +31,11 @@ ROOM = {
         "valve": 0,
         "power": 40,
         "airco": None,
+        "sensors": [
+            {"entity_id": "sensor.speaker", "name": "Speaker", "value": 21.6, "weight": 60},
+            {"entity_id": "sensor.far", "name": "Far end", "value": 21.2, "weight": 30},
+            {"entity_id": "sensor.desk", "name": "Desk", "value": None, "weight": 10},
+        ],
     },
     "limits": {"comfort_min": 17, "comfort_max": 24, "return_temperature": 21},
     "seance": {"phase": "off", "planned": False, "recovery_lead_minutes": 180},
@@ -117,6 +122,7 @@ def main() -> int:
         try:
             pg.wait_for_function(
                 f"{PANEL}.includes('Woonkamer now') && {CARD}.includes('Woonkamer')"
+                f" && {PANEL}.includes('Far end') && {PANEL}.includes('unavailable, left out')"
             )
         except Exception:
             panel = pg.evaluate(f"{PANEL}.length")

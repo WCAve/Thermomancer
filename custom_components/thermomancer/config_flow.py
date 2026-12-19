@@ -24,6 +24,7 @@ from .const import (
     CONF_COMFORT_MIN,
     CONF_COMFORT_TEMPERATURE,
     CONF_ECO_TEMPERATURE,
+    CONF_EXTRA_SENSORS,
     CONF_HEAT_SOURCES,
     CONF_HUMIDITY_SENSOR,
     CONF_INSIDE_DOORS,
@@ -33,6 +34,7 @@ from .const import (
     CONF_OUTDOOR_SENSOR,
     CONF_RECOVERY_LEAD,
     CONF_RETURN_TEMPERATURE,
+    CONF_SENSOR_WEIGHTS,
     CONF_SUPPLY_SENSOR,
     CONF_TEMPERATURE_SENSOR,
     CONF_TRV,
@@ -56,6 +58,7 @@ from .const import (
     NAME,
     SUBENTRY_ROOM,
 )
+from .sensors import WeightsError, parse_weights
 
 
 def _hub_schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -112,6 +115,12 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
             ): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
             ),
+            _opt(CONF_EXTRA_SENSORS, d): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="sensor", device_class="temperature", multiple=True, reorder=True
+                )
+            ),
+            _opt(CONF_SENSOR_WEIGHTS, d): str,
             vol.Required(CONF_TRV, default=d.get(CONF_TRV, vol.UNDEFINED)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="climate")
             ),
@@ -189,8 +198,18 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
     )
 
 
+def _room_sensors(data: dict[str, Any]) -> list[str]:
+    """The room's temperature sensors: the main one first, then the others in order."""
+    main = data[CONF_TEMPERATURE_SENSOR]
+    return [main] + [s for s in data.get(CONF_EXTRA_SENSORS) or [] if s != main]
+
+
 def _validate_room(data: dict[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
+    try:
+        parse_weights(data.get(CONF_SENSOR_WEIGHTS), _room_sensors(data))
+    except WeightsError:
+        errors[CONF_SENSOR_WEIGHTS] = "weights"
     if data[CONF_COMFORT_MIN] >= data[CONF_COMFORT_MAX]:
         errors["base"] = "comfort_band"
     elif not data[CONF_COMFORT_MIN] <= data[CONF_RETURN_TEMPERATURE] <= data[CONF_COMFORT_MAX]:

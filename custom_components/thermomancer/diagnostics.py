@@ -63,12 +63,16 @@ async def async_get_config_entry_diagnostics(
                 "watchdog_tripped": room.watchdog_tripped,
             },
             "issues": sorted(room.issues),
+            "sensor_weights": room.sensor_weights,
             "readings": vars(room.readings) if room.readings else None,
             "devices": {
                 "trv": _state(hass, room.trv),
                 "valve_opening": _state(hass, room.valve_opening),
                 "valve_closing": _state(hass, room.valve_closing),
-                "temperature_sensor": _state(hass, room.temperature_sensor),
+                **{
+                    f"temperature_sensor_{i}": _state(hass, e)
+                    for i, e in enumerate(room.temperature_sensors)
+                },
                 **{f"trv_{k}": _state(hass, v) for k, v in settings.items()},
             },
             "samples": count,

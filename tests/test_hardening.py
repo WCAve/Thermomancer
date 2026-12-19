@@ -234,8 +234,8 @@ async def test_pruning_runs_after_the_nightly_learning(hass: HomeAssistant) -> N
     with patch.object(ObservationStore, "prune", wraps=data.store.prune) as prune:
         await data.nightly()
     assert prune.called
-    _, minute_days, seance_days, keep = prune.call_args.args
-    assert (minute_days, seance_days, keep) == (90, 365, 730)
+    _, minute_days, seance_days, keep, sensor_days = prune.call_args.args
+    assert (minute_days, seance_days, keep, sensor_days) == (90, 365, 730, 60)
 
 
 # --------------------------------------------------------------- clock change

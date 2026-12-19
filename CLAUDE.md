@@ -49,6 +49,12 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   ignore valve writes and may heat by themselves. `Room._call` turns such calls into the
   TRV's lowest setpoint, and the test FakeHome fails any test that tries.
 - Thermomancer only records and learns an air conditioner (room option `airco`); it never writes to it. Its model terms (`h`, `k`) are used only when cross-validation beats the model without them. Writing to an airco is a separate phase that needs the user's approval.
+- A room can have several temperature sensors with weights (`extra_temperature_sensors`,
+  `temperature_weights`). Each sensor's changes go to `sensor_values` (None marks it
+  unavailable; rooms with one sensor store nothing extra; kept for `LEARN_WINDOW`, thinned
+  to 5 minutes after a week) and the learn job recounts `t_room` from them with the current weights
+  (`sensors.reweight`), so changing the weights never means relearning. `backfill.py` copies
+  each sensor's history from the recorder once (a `meta` marker per room and sensor).
 - Heavy numeric work (model fits, planning) runs in the executor, never on the event loop.
 - Keep `strings.json`, `translations/en.json` and `translations/nl.json` in sync.
 
@@ -72,6 +78,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `airco.py`: reads an air conditioner (heating, cooling or idle; the compressor decides), pure Python, unit-tested
   - `coverage.py`: hours of data per valve regime and the séance suggestion, pure Python, unit-tested
   - `shower.py`: shower detection from a bathroom's humidity, pure Python, unit-tested
+  - `sensors.py`: weights, the weighted room temperature and recounting history, pure Python, unit-tested
+  - `backfill.py`: copies each room sensor's history from the recorder
 - Optional model inputs (inside doors, showers, night setback, supply-pipe probe, the airco) are
   candidates: a term is kept only when blocked cross-validation beats the model without it,
   and its status (`*_status` on ModelFit) says what happened. Inside doors never stop

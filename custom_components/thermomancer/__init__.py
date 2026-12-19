@@ -26,6 +26,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
+from .backfill import async_backfill
 from .const import (
     CONF_KEEP_DAYS,
     CONF_OUTDOOR_SENSOR,
@@ -47,6 +48,7 @@ from .controller import Schedule, ScheduleEntry
 from .frontend import async_remove_frontend, async_setup_frontend
 from .model import ModelFit, fit_room
 from .room import Room
+from .sensors import reweight
 from .shadow import ShadowScorer
 from .store import ObservationStore, Sample
 from .websocket_api import async_register as async_register_websocket
@@ -72,6 +74,8 @@ class ThermomancerData:
     state_store: Store | None = None
     version: str = ""
     pending: list[Sample] = field(default_factory=list)
+    # Room sensor readings that changed: (room id, entity id, unix time, value).
+    pending_sensors: list[tuple[str, str, float, float | None]] = field(default_factory=list)
     tick: Callable[[datetime], Awaitable[None]] | None = None
     learn: Callable[[Room], Awaitable[ModelFit | None]] | None = None
     nightly: Callable[[], Awaitable[None]] | None = None
@@ -115,6 +119,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         if subentry.subentry_type != SUBENTRY_ROOM:
             continue
         room = Room(hass, subentry, outdoor, data.pending.append, save_state, supply)
+        room.record_sensor = data.pending_sensors.append
         room_saved = saved.get(subentry.subentry_id, {})
         room.held_by = room_saved.get("held_by")
         room.trv_own = room_saved.get("trv_own")
@@ -229,6 +234,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         _LOGGER.info("Shutdown hand-back took %.1f s", time.monotonic() - started)
 
     async def _flush() -> None:
+        if data.pending_sensors:
+            values, data.pending_sensors[:] = list(data.pending_sensors), []
+            try:
+                await hass.async_add_executor_job(db.add_sensor_values, values)
+            except sqlite3.Error as err:
+                _LOGGER.warning(
+                    "Couldn't write %d sensor readings (%s), will retry", len(values), err
+                )
+                data.pending_sensors[:0] = values
+                del data.pending_sensors[: max(0, len(data.pending_sensors) - MAX_PENDING_SAMPLES)]
         if not data.pending:
             return
         batch, data.pending[:] = list(data.pending), []
@@ -251,8 +266,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
 
             def work() -> ModelFit:
                 dead = room.valve_dead_band if room.opening_found else None
+                rows = db.fetch(room.id, since)
+                # The room temperature from each sensor's own readings, with today's weights.
+                readings = db.fetch_sensor_values(room.id, since, room.temperature_sensors)
+                if any(readings.values()):
+                    rows = reweight(rows, readings, room.sensor_weights)
                 return fit_room(
-                    db.fetch(room.id, since),
+                    rows,
                     now=now,
                     tz=tz,
                     dead_band=(dead or 0.0) / 100,
@@ -280,7 +300,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             await _flush()
             try:
                 result = await hass.async_add_executor_job(
-                    db.prune, time.time(), MINUTE_DAYS, SEANCE_MINUTE_DAYS, keep or None
+                    db.prune,
+                    time.time(),
+                    MINUTE_DAYS,
+                    SEANCE_MINUTE_DAYS,
+                    keep or None,
+                    LEARN_WINDOW.days,
                 )
             except sqlite3.Error:
                 _LOGGER.exception("Pruning the observation database failed")
@@ -319,7 +344,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     for room in data.rooms.values():
         room.on_seance_end = _after_seance(room)
 
-    entry.async_create_background_task(hass, _learn_all(), f"{DOMAIN}_learn_startup")
+    async def _startup() -> None:
+        # Each room sensor's past readings from the recorder first, so the first fit
+        # already uses them.
+        try:
+            await async_backfill(
+                hass, db, list(data.rooms.values()), time.time() - LEARN_WINDOW.total_seconds()
+            )
+        except Exception:
+            _LOGGER.exception("Copying the room sensors' history from the recorder failed")
+        await _learn_all()
+
+    entry.async_create_background_task(hass, _startup(), f"{DOMAIN}_learn_startup")
     entry.async_on_unload(
         async_track_time_change(hass, _nightly, hour=LEARN_HOUR, minute=LEARN_MINUTE, second=0)
     )
@@ -421,6 +457,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry
         if data.pending:
             with contextlib.suppress(sqlite3.Error):
                 await hass.async_add_executor_job(data.store.add, list(data.pending))
+        if data.pending_sensors:
+            with contextlib.suppress(sqlite3.Error):
+                await hass.async_add_executor_job(
+                    data.store.add_sensor_values, list(data.pending_sensors)
+                )
         await hass.async_add_executor_job(data.store.close)
     return unloaded
 

@@ -107,21 +107,18 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         return HVACAction.HEATING if room.last_written else HVACAction.IDLE
 
     def _room_temperature(self) -> float | None:
-        # Show the sensor as it is now, so the card has a room temperature right after a
-        # restart or reload instead of waiting for the room's first one-minute tick.
-        state = self.hass.states.get(self.room.temperature_sensor) if self.hass else None
-        if state is not None:
-            try:
-                value = float(state.state)
-            except ValueError:
-                value = None
+        # Show the sensors as they are now (their weighted average), so the card has a
+        # room temperature right after a restart or reload instead of waiting for the
+        # room's first one-minute tick.
+        if self.hass:
+            value = self.room.current_temperature(dt_util.now())
             if value is not None and math.isfinite(value):
                 return value
         r = self.room.readings
         return r.t_room if r is not None else None
 
     async def async_added_to_hass(self) -> None:
-        """Also follow the room sensor, so the room temperature updates at once."""
+        """Also follow the room sensors, so the room temperature updates at once."""
         await super().async_added_to_hass()
 
         @callback
@@ -130,7 +127,7 @@ class RoomThermostat(RoomEntity, ClimateEntity):
 
         self.async_on_remove(
             async_track_state_change_event(
-                self.hass, [self.room.temperature_sensor], _sensor_changed
+                self.hass, list(self.room.temperature_sensors), _sensor_changed
             )
         )
 

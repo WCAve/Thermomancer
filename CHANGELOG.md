@@ -6,6 +6,21 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-19
+
+### Added
+
+- **More than one temperature sensor per room, with weights.** A room's settings have
+  *More temperature sensors* and *Weights* (for example `60, 30, 10`, the main sensor
+  first). Thermomancer heats on the weighted average, the thermostat shows it, and the
+  panel lists each sensor with its reading and weight. A sensor that drops out is left
+  out and the others count for more, as long as at least half the weight is left.
+- **Changing the weights keeps what was learned.** Each sensor's readings are stored
+  separately and learning recounts the room temperature from them with today's weights.
+  A sensor's history is copied from Home Assistant's recorder once, when it is added (as
+  far back as the recorder keeps it), so a template sensor that averages the room's
+  sensors is no longer needed.
+
 ## [0.13.0] - 2026-12-17
 
 ### Added

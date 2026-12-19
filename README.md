@@ -160,6 +160,24 @@ Thermomancer raises an issue under **Settings → System → Repairs**, which cl
 
 If the observation database can't be read at startup, Thermomancer moves it aside, starts a new one and tells you; heating carries on, but the rooms learn again from scratch.
 
+### More than one temperature sensor
+
+A room can have several temperature sensors: for example one by the desk, one halfway and
+one at the far end. Pick the main one as *Room temperature sensor* and the others under
+*More temperature sensors*, and give their *Weights* in the same order, main sensor first
+(say `60, 30, 10`; empty counts them equally). Thermomancer heats on the weighted average
+and the thermostat shows it; the panel lists each sensor with its reading and weight.
+
+- A sensor that is unavailable, or silent for 3 hours, is left out and the others count
+  for more, as long as at least half the weight is left. Below that the room counts as
+  having no temperature, like a single dead sensor.
+- Each sensor's readings are stored separately for the 60 days that learning reads (one
+  per 5 minutes after a week). Learning recounts the room temperature from them with the
+  weights you have now, so changing the weights doesn't throw away what the model
+  learned. The recorded room temperature (charts, export) stays as it was.
+- When you add a sensor, Thermomancer copies its history from Home Assistant's recorder
+  (as far back as the recorder keeps it, at most 60 days), once.
+
 ## Recordings
 
 Thermomancer records each room every minute in its own database (`thermomancer/observations.db` in your configuration folder), separate from Home Assistant's recorder. Every night, after learning, it tidies up:
@@ -239,7 +257,7 @@ In a room set to *Learn only*, no valve is touched outside a séance you started
 ## Requirements
 
 - Home Assistant 2026.6 or newer
-- A temperature sensor per room (the TRV's built-in sensor works, but a separate sensor is better)
+- A temperature sensor per room (the TRV's built-in sensor works, but a separate sensor is better; several per room, with weights, also work)
 - TRVs exposed as `climate` entities, ideally with a valve-position `number` entity
 - Optional: outdoor temperature, window/door sensors, power plugs on heat-producing devices
 

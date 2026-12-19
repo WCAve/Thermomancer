@@ -45,6 +45,8 @@
           "data": {
             "name": "Name",
             "temperature_sensor": "Room temperature sensor",
+            "extra_temperature_sensors": "More temperature sensors",
+            "temperature_weights": "Weights",
             "trv": "Radiator thermostat (TRV)",
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
@@ -68,6 +70,8 @@
             "humidity_sensor": "Humidity sensor (for showers)"
           },
           "data_description": {
+            "extra_temperature_sensors": "Optional. Other temperature sensors in this room, for example one by the desk and one at the far end. Thermomancer heats on the weighted average of all of them and stores each one separately, so the weights can change later without losing what it has learned.",
+            "temperature_weights": "Optional. One weight per sensor, the main sensor first and then the others in the order above, for example 60, 30, 10. They needn't add up to 100. Empty: all count equally. A sensor that is unavailable drops out and the others count for more.",
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
@@ -91,6 +95,8 @@
           "data": {
             "name": "Name",
             "temperature_sensor": "Room temperature sensor",
+            "extra_temperature_sensors": "More temperature sensors",
+            "temperature_weights": "Weights",
             "trv": "Radiator thermostat (TRV)",
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
@@ -114,6 +120,8 @@
             "humidity_sensor": "Humidity sensor (for showers)"
           },
           "data_description": {
+            "extra_temperature_sensors": "Optional. Other temperature sensors in this room, for example one by the desk and one at the far end. Thermomancer heats on the weighted average of all of them and stores each one separately, so the weights can change later without losing what it has learned.",
+            "temperature_weights": "Optional. One weight per sensor, the main sensor first and then the others in the order above, for example 60, 30, 10. They needn't add up to 100. Empty: all count equally. A sensor that is unavailable drops out and the others count for more.",
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
@@ -135,7 +143,8 @@
       "error": {
         "comfort_band": "'Never colder than' must be lower than 'Never warmer than'.",
         "return_outside_band": "The return temperature must lie between the two limits.",
-        "preset_outside_band": "Comfort and eco temperatures must lie between the two limits."
+        "preset_outside_band": "Comfort and eco temperatures must lie between the two limits.",
+        "weights": "Give one weight per sensor (the main sensor first), separated by commas, for example 60, 30, 10."
       },
       "abort": {
         "reconfigure_successful": "Settings saved."

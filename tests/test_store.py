@@ -169,3 +169,58 @@ def test_a_database_from_before_the_airco_columns_is_upgraded(tmp_path: Path) ->
     db.add([Sample("r", 2000, 20, 30, 5, 50, None, False, "observe", -1.0, 400.0, 20.0, False)])
     assert db.fetch("r", 1500)[0].airco_dir == -1.0
     db.close()
+
+
+def test_sensor_readings_roundtrip_with_the_one_that_still_holds(store: ObservationStore) -> None:
+    store.add_sensor_values(
+        [
+            ("a", "sensor.desk", NOW - 600, 23.0),
+            ("a", "sensor.desk", NOW - 300, 23.5),
+            ("a", "sensor.desk", NOW - 300, 99.0),  # a duplicate is ignored
+            ("a", "sensor.desk", NOW, None),  # unavailable from here
+            ("a", "sensor.far", NOW - 100, 21.0),
+            ("b", "sensor.desk", NOW, 18.0),
+        ]
+    )
+    got = store.fetch_sensor_values("a", NOW - 400)
+    assert got == {
+        "sensor.desk": [(NOW - 600, 23.0), (NOW - 300, 23.5), (NOW, None)],
+        "sensor.far": [(NOW - 100, 21.0)],
+    }
+    assert store.fetch_sensor_values("a", NOW - 400, ["sensor.far", "sensor.gone"]) == {
+        "sensor.far": [(NOW - 100, 21.0)],
+        "sensor.gone": [],
+    }
+    assert store.first_sensor_value("a", "sensor.desk") == NOW - 600
+    assert store.first_sensor_value("a", "sensor.gone") is None
+
+
+def test_sensor_readings_are_kept_as_long_as_learning_reads_them(
+    store: ObservationStore,
+) -> None:
+    store.add_sensor_values([("a", "s", NOW - 61 * DAY, 20.0), ("a", "s", NOW - DAY, 21.0)])
+    store.prune(NOW, minute_days=90, seance_days=365, keep_days=None, sensor_days=60)
+    assert store.fetch_sensor_values("a", 0) == {"s": [(NOW - DAY, 21.0)]}
+
+
+def test_meta_values(store: ObservationStore) -> None:
+    assert store.get_meta("x") is None
+    store.set_meta("x", 1.5)
+    assert store.get_meta("x") == 1.5
+    store.add(_minutes("a", NOW, 3))
+    assert store.first_sample("a") == NOW
+    assert store.first_sample("b") is None
+
+
+def test_old_sensor_readings_are_thinned_to_one_per_five_minutes(store: ObservationStore) -> None:
+    old = NOW - 30 * DAY  # a multiple of 300
+    store.add_sensor_values(
+        [("a", "s", old + 10 * i, 20.0 + i / 100) for i in range(60)]  # 10 minutes of readings
+        + [("a", "s", NOW - DAY + 10 * i, 21.0 + i / 100) for i in range(5)]  # recent
+    )
+    store.prune(NOW, minute_days=90, seance_days=365, keep_days=730, sensor_minute_days=7)
+    got = store.fetch_sensor_values("a", 0)["s"]
+    assert got[:2] == [(old + 290, 20.29), (old + 590, 20.59)]  # the last of each 5 minutes
+    assert len(got) == 2 + 5  # recent readings untouched
+    store.prune(NOW + DAY, minute_days=90, seance_days=365, keep_days=730)
+    assert len(store.fetch_sensor_values("a", 0)["s"]) == 7
