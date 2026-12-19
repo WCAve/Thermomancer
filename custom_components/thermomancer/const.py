@@ -18,6 +18,9 @@ CONF_SUPPLY_SENSOR: Final = "supply_sensor"
 # Room options
 CONF_NAME: Final = "name"
 CONF_TEMPERATURE_SENSOR: Final = "temperature_sensor"
+# More room sensors, and the weights of all of them ("60, 30, 10": the main sensor first).
+CONF_EXTRA_SENSORS: Final = "extra_temperature_sensors"
+CONF_SENSOR_WEIGHTS: Final = "temperature_weights"
 CONF_TRV: Final = "trv"
 CONF_VALVE_OPENING: Final = "valve_opening"
 CONF_VALVE_CLOSING: Final = "valve_closing"

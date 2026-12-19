@@ -6,7 +6,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -30,12 +30,14 @@ from .const import (
     CONF_COMFORT_MIN,
     CONF_COMFORT_TEMPERATURE,
     CONF_ECO_TEMPERATURE,
+    CONF_EXTRA_SENSORS,
     CONF_HEAT_SOURCES,
     CONF_HUMIDITY_SENSOR,
     CONF_INSIDE_DOORS,
     CONF_LEARN_ONLY,
     CONF_RECOVERY_LEAD,
     CONF_RETURN_TEMPERATURE,
+    CONF_SENSOR_WEIGHTS,
     CONF_TEMPERATURE_SENSOR,
     CONF_TRV,
     CONF_USE_MODEL,
@@ -98,6 +100,7 @@ from .health import (
 )
 from .model import H1, H3, STEP_SECONDS, ModelFit
 from .seance import Decision, Phase, SeancePlanner, SeanceSettings
+from .sensors import WeightsError, parse_weights, weighted
 from .shadow import ShadowScorer, forecast
 from .shower import ShowerDetector
 from .store import Sample
@@ -172,6 +175,8 @@ class Readings:
     shower: bool | None = None
     humidity: float | None = None
     t_supply: float | None = None
+    # Each room sensor's reading (None: unavailable or silent too long).
+    sensors: dict[str, float | None] = field(default_factory=dict)
 
     @property
     def p_air(self) -> float:
@@ -209,6 +214,20 @@ class Room:
         self.name = subentry.title
         cfg = subentry.data
         self.temperature_sensor: str = cfg[CONF_TEMPERATURE_SENSOR]
+        # All room sensors (the main one first) and their weights, as shares of 1.
+        self.temperature_sensors: list[str] = [self.temperature_sensor] + [
+            s for s in cfg.get(CONF_EXTRA_SENSORS) or [] if s != self.temperature_sensor
+        ]
+        try:
+            self.sensor_weights = parse_weights(
+                cfg.get(CONF_SENSOR_WEIGHTS), self.temperature_sensors
+            )
+        except WeightsError:
+            self.sensor_weights = parse_weights(None, self.temperature_sensors)
+        # Stores (room id, entity id, unix time, value) for each sensor reading that
+        # changed; set by the integration.
+        self.record_sensor: Callable[[tuple[str, str, float, float | None]], None] | None = None
+        self._last_sensor_value: dict[str, float | None] = {}
         self.trv: str = cfg[CONF_TRV]
         self.valve_opening: str = cfg[CONF_VALVE_OPENING]
         self.valve_closing: str | None = cfg.get(CONF_VALVE_CLOSING)
@@ -713,19 +732,54 @@ class Room:
             return current < setpoint
         return False
 
+    def sensor_values(self, now: datetime) -> tuple[dict[str, float | None], datetime | None]:
+        """Each room sensor's value (None when unavailable or silent past STALE_AFTER),
+        and when the newest of them last reported."""
+        get = self.hass.states.get
+        values: dict[str, float | None] = {}
+        newest: datetime | None = None
+        for entity in self.temperature_sensors:
+            state = get(entity)
+            value = _float(state)
+            if value is not None and (state is None or now - state.last_reported > STALE_AFTER):
+                value = None
+            values[entity] = value
+            if value is not None and state is not None:
+                newest = state.last_reported if newest is None else max(newest, state.last_reported)
+        return values, newest
+
+    def current_temperature(self, now: datetime) -> float | None:
+        """The room temperature now: the weighted average of its sensors."""
+        values, _ = self.sensor_values(now)
+        t = weighted(values, self.sensor_weights)
+        return None if t is None else round(t, 2)
+
+    def _record_sensors(self, now: datetime, values: dict[str, float | None]) -> None:
+        """Store each sensor reading that changed (a reading holds until the next; None
+        marks a sensor unavailable or silent too long)."""
+        if self.record_sensor is None or len(self.temperature_sensors) < 2:
+            # One sensor: its readings are the recorded room temperature already.
+            return
+        for entity, value in values.items():
+            if entity not in self._last_sensor_value or self._last_sensor_value[entity] != value:
+                self._last_sensor_value[entity] = value
+                self.record_sensor((self.id, entity, now.timestamp(), value))
+
     def read(self, now: datetime) -> Readings:
         """Read all inputs from the state machine."""
         get = self.hass.states.get
-        room_state = get(self.temperature_sensor)
-        t_room = _float(room_state)
-        silent = now - room_state.last_reported if room_state is not None else None
+        values, reported = self.sensor_values(now)
+        self._record_sensors(now, values)
+        t_room = weighted(values, self.sensor_weights)
+        if t_room is not None:
+            t_room = round(t_room, 2)
+        silent = now - reported if reported is not None else None
         room_stale = t_room is None or silent is None or silent > STALE_AFTER
         trv = get(self.trv)
         t_rad = None
         if trv is not None:
             raw = trv.attributes.get("current_temperature")
             t_rad = float(raw) if isinstance(raw, (int, float)) else None
-        reported = room_state.last_reported if room_state is not None else None
         if reported != self._room_reported_at:
             self._room_reported_at = reported
             self._rad_at_report = t_rad
@@ -757,6 +811,7 @@ class Room:
             else None,
             humidity=_float(get(self.humidity_sensor)) if self.humidity_sensor else None,
             t_supply=_float(get(self.supply_sensor)) if self.supply_sensor else None,
+            sensors=values,
             **airco,
         )
 

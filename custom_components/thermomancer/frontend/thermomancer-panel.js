@@ -369,7 +369,13 @@ class ThermomancerPanel extends HTMLElement {
     else if (c.hvac_on) control = `waiting: ${BLOCKED[c.blocked] || c.blocked}`;
     else control = `not heating: ${BLOCKED[c.blocked] || "waiting for the TRV"}`;
     return `<section><h2>${esc(room.name)} now</h2>${table([
-      ["Room", fmt(r.room, 2, " °C") + (r.room_stale ? " <small>(stale)</small>" : "")],
+      ["Room", fmt(r.room, 2, " °C") + (r.room_stale ? " <small>(stale)</small>" : "") + ((r.sensors || []).length > 1 ? " <small>(weighted)</small>" : "")],
+      ...((r.sensors || []).length > 1
+        ? r.sensors.map((x) => [
+            `<small>&nbsp;&nbsp;${esc(x.name)}</small>`,
+            `${x.value == null ? "unavailable, left out" : fmt(x.value, 2, " °C")} <small>weight ${fmt(x.weight, 0, "%")}</small>`,
+          ])
+        : []),
       ["Radiator (TRV)", fmt(r.radiator, 1, " °C")],
       ["Outside", fmt(r.outdoor, 1, " °C")],
       ["Valve", fmt(r.valve, 0, "%")],

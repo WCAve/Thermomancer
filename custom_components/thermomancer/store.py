@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS samples (
     t_supply REAL,
     PRIMARY KEY (room_id, ts)
 );
+CREATE TABLE IF NOT EXISTS sensor_values (
+    room_id TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    ts REAL NOT NULL,
+    value REAL,
+    PRIMARY KEY (room_id, entity_id, ts)
+);
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value REAL NOT NULL
@@ -202,6 +209,77 @@ class ObservationStore:
             )
             self._conn.commit()
 
+    def add_sensor_values(self, values: list[tuple[str, str, float, float | None]]) -> None:
+        """Store sensor readings (room id, entity id, unix time, value), ignoring
+        duplicates. Only changes need storing: a reading holds until the next one, and
+        None marks the sensor unavailable."""
+        if not values:
+            return
+        with self._lock:
+            if self._conn is None:
+                return
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO sensor_values (room_id, entity_id, ts, value) "
+                "VALUES (?, ?, ?, ?)",
+                values,
+            )
+            self._conn.commit()
+
+    def fetch_sensor_values(
+        self, room_id: str, since: float, entities: list[str] | None = None
+    ) -> dict[str, list[tuple[float, float | None]]]:
+        """Each sensor's readings from a unix time on, oldest first, plus the last one
+        before it (which still holds at `since`)."""
+        with self._lock:
+            if self._conn is None:
+                return {}
+            out: dict[str, list[tuple[float, float | None]]] = {}
+            names = entities
+            if names is None:
+                names = [
+                    r[0]
+                    for r in self._conn.execute(
+                        "SELECT DISTINCT entity_id FROM sensor_values WHERE room_id = ?",
+                        (room_id,),
+                    )
+                ]
+            for entity in names:
+                before = self._conn.execute(
+                    "SELECT ts, value FROM sensor_values WHERE room_id = ? AND entity_id = ? "
+                    "AND ts < ? ORDER BY ts DESC LIMIT 1",
+                    (room_id, entity, since),
+                ).fetchall()
+                rows = self._conn.execute(
+                    "SELECT ts, value FROM sensor_values WHERE room_id = ? AND entity_id = ? "
+                    "AND ts >= ? ORDER BY ts",
+                    (room_id, entity, since),
+                ).fetchall()
+                out[entity] = [
+                    (float(t), None if v is None else float(v)) for t, v in before + rows
+                ]
+            return out
+
+    def first_sensor_value(self, room_id: str, entity_id: str) -> float | None:
+        """When the store's readings of a sensor start (unix time), or None."""
+        with self._lock:
+            if self._conn is None:
+                return None
+            row = self._conn.execute(
+                "SELECT MIN(ts) FROM sensor_values WHERE room_id = ? AND entity_id = ?",
+                (room_id, entity_id),
+            ).fetchone()
+            return None if row is None or row[0] is None else float(row[0])
+
+    def first_sample(self, room_id: str) -> float | None:
+        """When the room's recordings start (unix time), or None."""
+        with self._lock:
+            if self._conn is None:
+                return None
+            row = self._conn.execute(
+                "SELECT MIN(ts) FROM samples WHERE room_id = ?", (room_id,)
+            ).fetchone()
+            return None if row is None or row[0] is None else float(row[0])
+
     def count(self, room_id: str, mode_prefix: str = "") -> int:
         """Number of samples for a room, optionally only modes with a prefix."""
         with self._lock:
@@ -271,20 +349,47 @@ class ObservationStore:
 
     # ------------------------------------------------------------------ pruning
 
+    def get_meta(self, key: str) -> float | None:
+        """A stored number, or None."""
+        with self._lock:
+            if self._conn is None:
+                return None
+            row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+            return float(row[0]) if row else None
+
+    def set_meta(self, key: str, value: float) -> None:
+        """Store a number under a key."""
+        with self._lock:
+            if self._conn is None:
+                return
+            self._conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, value))
+            self._conn.commit()
+
     def _meta(self, key: str) -> float:
         assert self._conn is not None
         row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return float(row[0]) if row else 0.0
 
     def prune(
-        self, now: float, minute_days: float, seance_days: float, keep_days: float | None
+        self,
+        now: float,
+        minute_days: float,
+        seance_days: float,
+        keep_days: float | None,
+        sensor_days: float = 60,
+        sensor_minute_days: float = 7,
     ) -> PruneResult:
         """Merge old minutes into 5-minute rows and delete what is past `keep_days`.
 
         Ordinary minutes are merged once they are `minute_days` old, 5-minute steps
         holding a séance minute only at `seance_days`. `keep_days` None keeps
         everything. Each pass picks up where the last stopped, so it stays quick.
+
+        Separate sensor readings only serve learning, which reads `sensor_days`: they
+        are thinned to the last one per 5 minutes after `sensor_minute_days` and deleted
+        after `sensor_days`.
         """
+        sensor_cut = _align(now - sensor_minute_days * 86400)
         minute_cut = _align(now - minute_days * 86400)
         seance_cut = _align(now - seance_days * 86400)
         with self._lock:
@@ -302,6 +407,24 @@ class ObservationStore:
                 merged_minutes += gone
                 merged_rows += written
                 self._conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, float(cut)))
+            # Old sensor readings: the last one per sensor per 5 minutes is enough.
+            start = self._meta("sensors_thinned_until")
+            if sensor_cut > start:
+                self._conn.execute(
+                    "DELETE FROM sensor_values WHERE rowid IN (SELECT v.rowid FROM "
+                    "sensor_values AS v WHERE v.ts >= ? AND v.ts < ? AND EXISTS ("
+                    "SELECT 1 FROM sensor_values AS w WHERE w.room_id = v.room_id "
+                    "AND w.entity_id = v.entity_id AND w.ts > v.ts AND w.ts < ? "
+                    "AND CAST(w.ts / 300 AS INTEGER) = CAST(v.ts / 300 AS INTEGER)))",
+                    (start, sensor_cut, sensor_cut),
+                )
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+                    ("sensors_thinned_until", float(sensor_cut)),
+                )
+            self._conn.execute(
+                "DELETE FROM sensor_values WHERE ts < ?", (now - sensor_days * 86400,)
+            )
             deleted = 0
             if keep_days is not None:
                 cur = self._conn.execute(

@@ -53,6 +53,14 @@ def _round(value: float | None, digits: int = 2) -> float | None:
     return round(value, digits) if value is not None else None
 
 
+def _friendly(hass: HomeAssistant, entity_id: str) -> str:
+    """The entity's name as the user sees it."""
+    state = hass.states.get(entity_id)
+    if state is not None and (name := state.attributes.get("friendly_name")):
+        return str(name)
+    return entity_id
+
+
 def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
     """Everything the dashboard shows about a room, from memory (no database)."""
     reg = er.async_get(hass)
@@ -84,6 +92,15 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "window_open": r.window_open,
             "window_detected": r.window_detected,
             "room_stale": r.room_stale,
+            "sensors": [
+                {
+                    "entity_id": entity,
+                    "name": _friendly(hass, entity),
+                    "value": r.sensors.get(entity),
+                    "weight": round(room.sensor_weights.get(entity, 0.0) * 100, 1),
+                }
+                for entity in room.temperature_sensors
+            ],
             "door_open": r.door_open,
             "shower": r.shower,
             "humidity": r.humidity,
