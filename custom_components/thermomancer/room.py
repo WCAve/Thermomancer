@@ -1264,7 +1264,15 @@ class Room:
         assert r.t_room is not None
         fit = self.model
         p_kw = (r.heat_power or 0.0) / 1000
-        if fit is not None and self.model_proven and r.t_radiator is not None:
+        if (
+            fit is not None
+            and self.model_proven
+            and r.t_radiator is not None
+            # In mild weather a model with its heat in the outdoor term can say that
+            # opening the valve does nothing: the planner would never heat.
+            and fit.valve_gain(r.t_outdoor, r.t_radiator, dt_util.as_local(now).hour, r.t_supply)
+            > 0
+        ):
             made = self._plan_made_at
             self.model_correction = self._correction(now)
             inp = PlanInput(

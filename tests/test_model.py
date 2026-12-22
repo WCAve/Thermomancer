@@ -296,6 +296,22 @@ def test_a_straight_valve_stays_straight() -> None:
     assert fit.supply_status == "rejected"  # the water doesn't depend on outside here
 
 
+def test_a_model_with_all_its_heat_in_the_outdoor_term_is_used() -> None:
+    """e ends up at zero, but the valve still heats the room when it's cold outside."""
+    true = TRUE | {"e": -5.0, "n": 3.0, "w": 5.0}
+    rows = simulate(72, true=true, outdoor_swing=5.0, seed=4)
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.coefficients["e"] == 0
+    assert fit.coefficients["w"] > 0
+    assert fit.status == "fitted"
+    assert fit.usable
+    assert fit.rmse_3h is not None
+    assert fit.warmup_minutes(18.0, 18.0, 20.0, 5.0) is not None
+    # Only ever seen in weather where that term gives nothing: not usable.
+    fit.default_outdoor = 16.0
+    assert not fit.usable
+
+
 def test_a_model_that_cant_heat_the_room_is_not_used() -> None:
     """Only valve-shut data: nothing says how the valve heats the room."""
     rows = [

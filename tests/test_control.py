@@ -302,6 +302,29 @@ async def test_planner_used_when_model_confident(hass: HomeAssistant, freezer) -
 
 
 @pytest.mark.usefixtures("shadow_passed")
+async def test_the_pi_heats_when_the_model_expects_nothing_from_the_valve(
+    hass: HomeAssistant, freezer
+) -> None:
+    """All its heat in the outdoor term, and it's mild outside: the room still gets heat."""
+    entry, room_id, home = await setup(hass, learn_only=False)
+    room = entry.runtime_data.rooms[room_id]
+    fit = fit_room(simulate(48, seed=3))
+    fit.coefficients |= {"e": 0.0, "w": 4.0}
+    fit.default_outdoor = 5.0
+    assert fit.usable
+    room.model = fit
+    await _set_target(hass, 22.0)
+    await _heat(hass)
+    await tick(hass, freezer)
+    assert hass.states.get(CLIMATE).attributes["controller"] == "planner"
+    fit.default_outdoor = 14.9  # the model itself stays usable
+    with patch.object(type(fit), "valve_gain", return_value=-4.0):
+        await tick(hass, freezer, 6)
+    assert hass.states.get(CLIMATE).attributes["controller"] == "pi"
+    assert home.valve() > 0
+
+
+@pytest.mark.usefixtures("shadow_passed")
 async def test_detected_window_closes_the_valve(hass: HomeAssistant, freezer) -> None:
     _, _, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)

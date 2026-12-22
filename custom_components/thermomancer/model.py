@@ -229,7 +229,7 @@ class ModelFit:
     def usable(self) -> bool:
         """True when there is a model that knows how the valve heats the room."""
         k = self.coefficients
-        heats = k.get("e", 0.0) > 0 or k.get("x", 0.0) > 0
+        heats = _valve_heats(k, self.default_outdoor)
         return self.status == "fitted" and k.get("a", 0.0) > 0 and heats
 
     @property
@@ -380,6 +380,17 @@ class ModelFit:
             if t_room >= target:
                 return n * STEP_SECONDS // 60
         return None
+
+
+def _valve_heats(k: dict[str, float], default_outdoor: float | None) -> bool:
+    """True when the coefficients say an open valve heats the radiator.
+
+    The heat may sit in e, in the supply-pipe term x, or all of it in the outdoor term
+    w (with e at zero), as long as it is cold enough outside for that one to give heat.
+    """
+    if k.get("e", 0.0) > 0 or k.get("x", 0.0) > 0:
+        return True
+    return k.get("w", 0.0) > 0 and default_outdoor is not None and default_outdoor < T_REF
 
 
 def open_share(u: float | np.ndarray, u0: float) -> float | np.ndarray:
@@ -1151,9 +1162,7 @@ def _fit_and_validate(
             coefficients[name] = 0.0
     result.refined = "refine" in terms
     result.coefficients = {k: round(v, 6) for k, v in coefficients.items()}
-    if coefficients.get("a", 0.0) <= 0 or (
-        coefficients.get("e", 0.0) <= 0 and coefficients.get("x", 0.0) <= 0
-    ):
+    if coefficients.get("a", 0.0) <= 0 or not _valve_heats(coefficients, out):
         # Fitted, but it can't say how the valve heats the room (typically: only data
         # with the valve shut). Not something to predict or control with.
         result.status = "need_data"

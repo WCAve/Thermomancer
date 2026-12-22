@@ -6,6 +6,17 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-22
+
+### Fixed
+
+- **A model that puts all of a radiator's heat in the outdoor term is no longer called
+  "needs more data".** When a room's model learned that the radiator's heat depends
+  entirely on how cold it is outside, Thermomancer took that for not knowing how the valve
+  heats the room, however much data it had. Such a model is now scored and can be used
+  like any other. While it is too mild outside for it to expect any heat from the valve,
+  heating uses the PI controller.
+
 ## [0.15.0] - 2026-12-22
 
 ### Added
