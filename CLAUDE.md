@@ -40,6 +40,11 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   the temperature the user set. A schedule only applies when the user switched on the
   per-room option *Follow a schedule* (`use_schedule`, off by default): never add
   behaviour that changes a room's target by itself without an opt-in. A séance takes precedence over heating control.
+- A guide (`guide_seance`, for an AI assistant over MCP) only chooses the valve of a running
+  séance's experiments. Every instruction expires (at most 60 minutes) into the scripted
+  tests, the write goes through `_run_seance` like any other, and the comfort band, window,
+  sensor checks and reheat always win. Don't add a way to guide heating control or to hold
+  the valve without an expiry.
 - While Thermomancer holds a TRV with both degree entities, the TRV's setpoint is 7 °C (the
   frost backstop) and the opening degree 100%; the valve is steered with the closing degree
   alone (position = 100 - closing). TRVs with only an opening degree are held at 30 °C.

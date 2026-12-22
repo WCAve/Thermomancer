@@ -43,6 +43,17 @@ ROOM = {
         "preset": "comfort",
         "presets": {"comfort": 21},
         "schedule": [],
+        "why": {
+            "by": "seance",
+            "test": "guided",
+            "reason": "guided",
+            "valve": 16,
+            "guide": {
+                "valve": 16,
+                "until": "2026-12-23T10:20:00+01:00",
+                "reason": "trying <i>16%</i>",
+            },
+        },
         "plan": None,
     },
     "model": None,
@@ -121,6 +132,9 @@ def main() -> int:
         except Exception:
             panel = pg.evaluate(f"{PANEL}.length")
             print(f"blank: panel html {panel} chars, errors {errors}")
+            return 1
+        if "trying &lt;i&gt;16%&lt;/i&gt;" not in pg.evaluate(PANEL):
+            print("the guided step's reason is missing or not escaped")
             return 1
         browser.close()
         if errors:

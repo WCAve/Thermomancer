@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -13,7 +14,13 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
@@ -25,14 +32,20 @@ from . import ThermomancerConfigEntry
 from .const import DOMAIN
 from .controller import PRESETS, Schedule, ScheduleEntry
 from .entity import RoomEntity
+from .seance import GUIDE_MAX, GUIDE_MIN
 
 SERVICE_SET_SCHEDULE = "set_schedule"
 SERVICE_RESET_MODEL = "reset_model"
 SERVICE_PLAN_SEANCE = "plan_seance"
 SERVICE_CANCEL_SEANCE = "cancel_seance"
+SERVICE_GUIDE_SEANCE = "guide_seance"
+SERVICE_SEANCE_STATUS = "seance_status"
 ATTR_SCHEDULE = "schedule"
 ATTR_START = "start"
 ATTR_END = "end"
+ATTR_VALVE = "valve"
+ATTR_HOLD = "hold_minutes"
+ATTR_REASON = "reason"
 
 
 async def async_setup_entry(
@@ -57,6 +70,28 @@ async def async_setup_entry(
         "async_plan_seance",
     )
     platform.async_register_entity_service(SERVICE_CANCEL_SEANCE, None, "async_cancel_seance")
+    platform.async_register_entity_service(
+        SERVICE_GUIDE_SEANCE,
+        {
+            vol.Required(ATTR_VALVE): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+            vol.Required(ATTR_HOLD): vol.All(
+                vol.Coerce(int),
+                vol.Range(
+                    min=int(GUIDE_MIN.total_seconds() // 60),
+                    max=int(GUIDE_MAX.total_seconds() // 60),
+                ),
+            ),
+            vol.Optional(ATTR_REASON, default=""): vol.All(cv.string, vol.Length(max=300)),
+        },
+        "async_guide_seance",
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    platform.async_register_entity_service(
+        SERVICE_SEANCE_STATUS,
+        None,
+        "async_seance_status",
+        supports_response=SupportsResponse.ONLY,
+    )
 
 
 # Home Assistant 2026.12 renamed the temperature properties to native_*; support both.
@@ -265,6 +300,23 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         """Cancel a planned séance, or stop the running one."""
         if not self.room.cancel_planned_seance() and self.room.seance_active:
             await self.room.async_stop_seance()
+
+    async def async_guide_seance(
+        self, valve: int, hold_minutes: int, reason: str = ""
+    ) -> dict[str, Any]:
+        """Hold a valve opening in the running séance for a while, and say how it stands."""
+        problem = await self.room.async_guide_seance(valve, timedelta(minutes=hold_minutes), reason)
+        if problem is not None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="seance_not_guided",
+                translation_placeholders={"error": problem},
+            )
+        return self.room.seance_status()
+
+    async def async_seance_status(self) -> dict[str, Any]:
+        """How the séance stands, with the last three hours of readings."""
+        return self.room.seance_status()
 
     async def async_reset_model(self) -> None:
         """Forget the learned model; learn again from new data only."""

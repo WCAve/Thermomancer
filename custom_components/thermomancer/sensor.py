@@ -112,6 +112,9 @@ class SeancePhaseSensor(RoomEntity, SensorEntity):
             attrs["extended"] = planner.extended
             attrs["still_missing_hours"] = planner.remaining
             attrs["test"] = str(planner.test)
+            if (guide := planner.guidance) is not None:
+                attrs["guide_reason"] = guide.reason
+                attrs["guide_until"] = guide.until.isoformat()
         elif self.room.seance_planned and self.room.seance_start is not None:
             attrs["starts"] = self.room.seance_start.isoformat()
             if self.room.back_by is not None:

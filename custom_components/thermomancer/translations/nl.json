@@ -238,6 +238,28 @@
     "cancel_seance": {
       "name": "Seance annuleren",
       "description": "Annuleer een geplande seance, of stop de lopende en geef de kamer terug."
+    },
+    "guide_seance": {
+      "name": "Seance sturen",
+      "description": "Kies zelf de klepstand van de lopende seance, voor beperkte tijd, in plaats van de eigen tests. Voor een assistent die elke stap op basis van de metingen kiest. De comfortgrenzen, een open raam en het opwarmen gaan altijd voor. Komt er niet op tijd een nieuwe opdracht, dan gaan de eigen tests van de seance verder.",
+      "fields": {
+        "valve": {
+          "name": "Klep",
+          "description": "Hoe ver de klep open moet, in procenten."
+        },
+        "hold_minutes": {
+          "name": "Vasthouden",
+          "description": "Hoe lang dit geldt, 5 tot 60 minuten, tenzij een nieuwe opdracht het vervangt."
+        },
+        "reason": {
+          "name": "Reden",
+          "description": "Waarom deze stap; te zien op het paneel en in het logboek."
+        }
+      }
+    },
+    "seance_status": {
+      "name": "Status van de seance",
+      "description": "Hoe de seance van een kamer ervoor staat: de grenzen, wat de klep nu bepaalt en de metingen van de laatste drie uur in stappen van 5 minuten. Verandert niets."
     }
   },
   "exceptions": {
@@ -249,6 +271,9 @@
     },
     "seance_not_planned": {
       "message": "Die seance kan niet gepland worden: {error}."
+    },
+    "seance_not_guided": {
+      "message": "Die seance kan niet gestuurd worden: {error}."
     }
   },
   "issues": {

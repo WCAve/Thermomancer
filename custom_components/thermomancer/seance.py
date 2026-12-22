@@ -25,6 +25,11 @@ A room still warmer than the return temperature when reheating would start has
 nothing to reheat: it keeps cooling until it reaches the return temperature (then the
 séance is done) or back-by arrives.
 
+While a séance experiments, something outside (an AI assistant, say) may **guide** it:
+:meth:`SeancePlanner.guide` holds a valve opening for a limited time instead of the
+scripted tests. An instruction always expires, after which the scripted tests carry on,
+so a guide that disappears leaves an ordinary séance. The reheat can't be guided.
+
 The comfort band always wins: above ``comfort_max`` the valve closes, below
 ``comfort_min`` it opens fully. An open window closes it.
 """
@@ -72,6 +77,9 @@ EXTENSION_MARGIN = 0.2
 # back inside the band before the test carries on, so the valve doesn't flip every
 # minute with sensor noise at the edge.
 BAND_MARGIN = 0.3
+# How long one guided instruction may hold the valve before it must be renewed.
+GUIDE_MIN = timedelta(minutes=5)
+GUIDE_MAX = timedelta(minutes=60)
 
 
 class Phase(StrEnum):
@@ -88,12 +96,14 @@ class SeanceTest(StrEnum):
     OPENING = "opening"
     COOLDOWN = "cooldown"
     WARMUP = "warmup"
+    GUIDED = "guided"  # an outside instruction holds the valve
 
 
 class Reason(StrEnum):
     """Why the valve got the position it got."""
 
     EXPERIMENT = "experiment"
+    GUIDED = "guided"
     TOO_WARM = "too_warm"
     TOO_COLD = "too_cold"
     WINDOW_OPEN = "window_open"
@@ -127,6 +137,16 @@ class Decision:
     phase: Phase
     valve: int
     reason: Reason
+
+
+@dataclass(frozen=True)
+class Guide:
+    """One outside instruction: hold this opening until then."""
+
+    valve: int
+    since: datetime
+    until: datetime
+    reason: str = ""
 
 
 def regime_of(valve: float) -> str:
@@ -169,6 +189,9 @@ class SeancePlanner:
     _warm_start: tuple[datetime, float] | None = field(default=None, init=False)
     _warm_moving: tuple[datetime, float] | None = field(default=None, init=False)
     _last_room: float | None = field(default=None, init=False)
+    # The outside instruction in force, and whether it cut the opening test short.
+    guidance: Guide | None = field(default=None, init=False)
+    _opening_cut_short: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         """Set up what is still missing and the first test."""
@@ -203,6 +226,38 @@ class SeancePlanner:
         hours = deficit / s.warmup_rate * REHEAT_FACTOR
         delay = s.warmup_delay or timedelta()
         return delay + timedelta(hours=hours) + REHEAT_MARGIN
+
+    # --------------------------------------------------------------- guidance
+
+    def guide(self, now: datetime, valve: int, hold: timedelta, reason: str = "") -> str | None:
+        """Hold `valve` for `hold` instead of the scripted tests; a new call replaces it.
+
+        Returns why it can't, or None. The comfort band and an open window still win,
+        and the reheat starts when it is due whatever the instruction says.
+        """
+        if self._phase is not Phase.EXPERIMENTING or now >= self.recovery_start:
+            return "the experiments are over; the séance is reheating or finishing"
+        if not 0 <= valve <= 100:
+            return "the valve must be between 0 and 100%"
+        if not GUIDE_MIN <= hold <= GUIDE_MAX:
+            return "the hold must be between 5 and 60 minutes"
+        if self.test is SeanceTest.OPENING:
+            self._opening_cut_short = True
+        self.guidance = Guide(valve, now, now + hold, reason)
+        self.test = SeanceTest.GUIDED
+        self._cool_start = None  # the cool-down measurement needs an undisturbed room
+        return None
+
+    def _end_guidance(self, now: datetime) -> None:
+        """Back to the scripted tests: the opening test from the start if it still fits."""
+        self.guidance = None
+        self.test = SeanceTest.COOLDOWN
+        if self._opening_cut_short and self.recovery_start - now >= OPENING_BUDGET:
+            self.test = SeanceTest.OPENING
+            self._settle_since = self._baseline = self._level_since = None
+            self._level = 0
+            self._rad_history.clear()
+        self._opening_cut_short = False
 
     # ------------------------------------------------------------------ tests
 
@@ -308,6 +363,9 @@ class SeancePlanner:
         if now >= s.back_by:
             return self._finish(now, room)
 
+        if self.guidance is not None and (now >= self.guidance.until or now >= self.recovery_start):
+            self._end_guidance(now)
+
         if self._phase is Phase.EXPERIMENTING and now >= self.recovery_start:
             if room < s.return_temperature:
                 if self.test is SeanceTest.OPENING:
@@ -359,6 +417,8 @@ class SeancePlanner:
                     return self._count(Decision(self._phase, valve, Reason.EXPERIMENT))
         if self._clamp is Reason.TOO_WARM:
             return Decision(self._phase, 0, Reason.TOO_WARM)
+        if self.guidance is not None:
+            return self._count(Decision(self._phase, self.guidance.valve, Reason.GUIDED))
         self._track_cooldown(now, room, outdoor)
         return self._count(Decision(self._phase, 0, Reason.EXPERIMENT))
 

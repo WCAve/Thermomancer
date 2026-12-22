@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -134,6 +135,11 @@ SUGGEST_AFTER_HOURS = 24.0
 # The opening test runs again after this long (valves and pipework change slowly).
 REMEASURE_OPENING = timedelta(days=60)
 SUGGEST_EVERY = timedelta(days=7)
+# The trace a guide decides from: this many minutes, returned one in TRACE_EVERY.
+TRACE_MINUTES = 180
+TRACE_EVERY = 5
+# A guided step acts on the last minute's readings; older than this, it is refused.
+GUIDE_READINGS_MAX_AGE = timedelta(minutes=3)
 # TRV settings that fight the frost backstop, by the ZHA entity's translation key.
 TRV_SETTING_KEYS = {
     ISSUE_OFFSET: "local_temperature_calibration",
@@ -267,6 +273,10 @@ class Room:
         self.trv_own: dict[str, Any] | None = None
         self.readings: Readings | None = None
         self.seance_minutes = 0
+        # The last hours, minute by minute: (time, room, radiator, outdoor, valve).
+        self._trace: deque[tuple[datetime, float | None, float | None, float | None, Any]] = deque(
+            maxlen=TRACE_MINUTES
+        )
         self.model: ModelFit | None = None
         # Learning ignores data from before this unix time (set by reset_model).
         self.learn_since: float = 0.0
@@ -836,6 +846,7 @@ class Room:
                     mode = f"control_{self.controller_kind or 'pi'}"
             self._shadow_minute(now, r)
             self._check_health(now, r)
+            self._trace.append((now, r.t_room, r.t_radiator, r.t_outdoor, self._last_written))
             self._record(
                 Sample(
                     room_id=self.id,
@@ -912,10 +923,93 @@ class Room:
             "room": r.t_room,
             "return_temperature": self.planner.settings.return_temperature,
             "extended": self.planner.extended,
+            "guide": self._guide_dict(),
             "quiet_cap": cap,
             "valve": valve,
         }
         await self._write_valve(valve, now)
+
+    def _guide_dict(self) -> dict[str, Any] | None:
+        """The outside instruction in force, or None."""
+        guide = self.planner.guidance if self.planner is not None else None
+        if guide is None:
+            return None
+        return {
+            "valve": guide.valve,
+            "since": dt_util.as_local(guide.since).isoformat(),
+            "until": dt_util.as_local(guide.until).isoformat(),
+            "reason": guide.reason,
+        }
+
+    async def async_guide_seance(self, valve: int, hold: timedelta, reason: str) -> str | None:
+        """Let something outside choose the running séance's valve for a while.
+
+        Only the choice is outside: the write goes through the séance like any other, so
+        the comfort band, an open window, a silent sensor and the reheat still win.
+        Returns why it can't, or None.
+        """
+        async with self._busy:
+            if self.planner is None:
+                return "no séance is running"
+            if self._stopping or self.restore_pending or self.readings is None:
+                return "Thermomancer is starting, stopping or letting go of the TRV"
+            now = dt_util.now()
+            if now - self.last_tick > GUIDE_READINGS_MAX_AGE:
+                return "the room's readings are too old; its minute loop isn't completing"
+            if (problem := self.planner.guide(now, valve, hold, reason)) is not None:
+                return problem
+            _LOGGER.info(
+                "%s: séance guided to %d%% for %d minutes: %s",
+                self.name,
+                valve,
+                hold.total_seconds() // 60,
+                reason or "no reason given",
+            )
+            await self._run_seance(now, self.readings)
+            ended = self.planner is None
+        self.notify_listeners()
+        return "the séance ended just now" if ended else None
+
+    def seance_status(self) -> dict[str, Any]:
+        """What a guide needs to choose the next step (also without a séance running)."""
+        r, planner, decision = self.readings, self.planner, self.decision
+        points = list(self._trace)[::-1][::TRACE_EVERY][::-1]
+        return {
+            "phase": self.phase,
+            "now": dt_util.now().isoformat(),
+            "test": str(planner.test) if planner else None,
+            "back_by": self.back_by.isoformat() if self.back_by else None,
+            "reheat_from": dt_util.as_local(planner.recovery_start).isoformat()
+            if planner
+            else None,
+            "guide": self._guide_dict(),
+            # What decided the valve: "guided", or what overrules the guide.
+            "decided_by": str(decision.reason) if decision else None,
+            "valve": self._last_written,
+            "write_failures": self.write_failures,
+            "room": r.t_room if r else None,
+            "radiator": r.t_radiator if r else None,
+            "outdoor": r.t_outdoor if r else None,
+            "other_heat_w": r.heat_power if r else None,
+            "window_open": r.window_open if r else None,
+            "room_sensor_quiet": r.room_quiet or r.room_stale if r else None,
+            "never_colder_than": self.comfort_min,
+            "never_warmer_than": self.comfort_max,
+            "return_temperature": self.return_temperature,
+            "dead_band": self.dead_band,
+            "dead_band_measured": bool(self.opening_found),
+            "still_missing_hours": planner.remaining if planner else None,
+            "trace": [
+                {
+                    "time": dt_util.as_local(at).strftime("%H:%M"),
+                    "room": room,
+                    "radiator": radiator,
+                    "outdoor": outdoor,
+                    "valve": valve,
+                }
+                for at, room, radiator, outdoor, valve in points
+            ],
+        }
 
     def _take_results(self, now: datetime) -> None:
         """Keep what the séance's tests found, as soon as each one finishes."""
