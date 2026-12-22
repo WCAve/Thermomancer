@@ -39,6 +39,9 @@ CONF_USE_SCHEDULE: Final = "use_schedule"
 # On by default. Off: heating uses the PI controller with the default valve curve and
 # never the learned model (which is still learned and shown).
 CONF_USE_MODEL: Final = "use_model"
+# On by default. Off: no Repairs issue or notification when the room can't reach its
+# target; heating is the same.
+CONF_WARN_UNREACHABLE: Final = "warn_unreachable"
 CONF_WINDOW_DETECTION: Final = "window_detection"
 CONF_COMFORT_TEMPERATURE: Final = "comfort_temperature"
 CONF_ECO_TEMPERATURE: Final = "eco_temperature"

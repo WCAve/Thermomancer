@@ -129,6 +129,42 @@ async def test_a_target_out_of_reach_is_reported(hass: HomeAssistant, freezer) -
     assert ir.async_get(hass).async_get_issue("thermomancer", issue_id) is None
 
 
+async def test_the_out_of_reach_warning_can_be_switched_off(hass: HomeAssistant, freezer) -> None:
+    """Off for a room: no issue or notification, and it heats just the same."""
+    from homeassistant.components import persistent_notification
+    from homeassistant.helpers import issue_registry as ir
+
+    freezer.move_to("2026-12-14 08:00:00+01:00")
+    entry, room_id, home = await setup(hass, learn_only=False, warn_unreachable=False)
+    await _set_target(hass, 24.0)
+    for _ in range(185):
+        hass.states.async_set("sensor.room_temp", "20.0", force_update=True)
+        await tick(hass, freezer)
+    assert home.valve() == 100
+    room = entry.runtime_data.rooms[room_id]
+    assert room._full_since is not None  # the condition itself was met
+    issue_id = f"target_out_of_reach_{room_id}"
+    notification = f"thermomancer_{room_id}_reach"
+    assert ir.async_get(hass).async_get_issue("thermomancer", issue_id) is None
+    assert notification not in hass.data["persistent_notification"]
+    # One from before it was switched off goes away when the room reloads.
+    persistent_notification.async_create(hass, "short", notification_id=notification)
+    await _restart(hass, entry)
+    assert notification not in hass.data["persistent_notification"]
+
+
+def test_the_room_form_offers_the_out_of_reach_warning() -> None:
+    """On for new rooms and rooms from before the option; a room's Off is kept."""
+    from custom_components.thermomancer.config_flow import _room_schema
+
+    def default(data: dict) -> bool:
+        key = next(k for k in _room_schema(data).schema if k == "warn_unreachable")
+        return key.default()
+
+    assert default({}) is True
+    assert default({"warn_unreachable": False}) is False
+
+
 async def test_the_correction_waits_for_a_steady_target(hass: HomeAssistant, freezer) -> None:
     from datetime import timedelta
 
