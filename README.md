@@ -65,6 +65,24 @@ The séance stops early if you switch it off or the room sensor stops reporting 
 > [!IMPORTANT]
 > Thermomancer never controls other thermostat integrations. Disable Versatile Thermostat, Better Thermostat or similar for a room before starting a séance there, or they will fight over the valve (Thermomancer then stops after three corrections). You get a notification every time a séance ends.
 
+### Guided séances
+
+The séance's own tests follow a fixed script. Something that can reason about the readings, such as Claude connected to Home Assistant through MCP, can choose the steps instead. Start or plan a séance as usual, then:
+
+```yaml
+action: thermomancer.guide_seance
+target:
+  entity_id: climate.slaapkamer
+data:
+  valve: 16           # percent open
+  hold_minutes: 20    # 5 to 60
+  reason: "Nothing at 12%, so trying 16%"
+```
+
+`thermomancer.seance_status` (it returns a response and changes nothing) gives the limits, when the reheat starts, what decides the valve now and the last three hours of readings in 5-minute steps. `guide_seance` returns the same when you ask for a response.
+
+Only the choice of the valve is handed over. Thermomancer still does the writing, and *Never colder than*, *Never warmer than*, an open window, a silent room sensor and the reheat before *Back by* go before any instruction (`decided_by` in the status says which one did). A new instruction replaces the last; when one runs out without a successor, the séance's own tests carry on, an interrupted opening test from its start if there's still time. After a restart the séance resumes unguided until the next instruction. Guided minutes teach the model like any other séance minute, but they don't set the room's dead band: only the opening test does.
+
 ## Learning
 
 After every séance, every night at 03:17, and whenever you press **Learn now**, Thermomancer fits a small model of each room to up to 60 days of its own recordings. Recent data weighs more: a recording three weeks old counts half as much as today's, so the model follows the seasons. The fit runs in the background, so Home Assistant isn't slowed down. The model has two temperatures, the room air and the radiator (as the TRV's own sensor sees it):

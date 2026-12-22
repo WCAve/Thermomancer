@@ -288,6 +288,7 @@ class ThermomancerPanel extends HTMLElement {
         opening: "measuring where the valve starts to give heat (small steps up from shut)",
         cooldown: "letting the room cool with the valve shut",
         warmup: "reheating, and measuring how fast the room warms",
+        guided: "guided from outside, one valve step at a time",
       };
       const aim = s.test ? `: ${esc(TESTS[s.test] || s.test)}` : "";
       const missing = Object.entries(s.still_missing || {})
@@ -554,6 +555,7 @@ class ThermomancerPanel extends HTMLElement {
         opening: "the opening test: stepping the valve up from shut to find where heat starts",
         cooldown: "the cool-down test: the valve stays shut while the room cools",
         warmup: "the reheat (warm-up test): fully open until the room is back at the return temperature",
+        guided: "guided from outside (an AI assistant, for example)",
       };
       const reasons = {
         too_warm: "The room is at the séance's warm limit (Never warmer than), so the valve is shut.",
@@ -562,7 +564,10 @@ class ThermomancerPanel extends HTMLElement {
         done: "The séance is finishing.",
       };
       const extra = w.extended ? ` The room was still above ${fmt(w.return_temperature, 1, " °C")} when the reheat was due, so it keeps cooling instead.` : "";
-      body = `<p>Séance: ${esc(tests[w.test] || w.test)}.${extra}</p>${reasons[w.reason] ? `<p>${esc(reasons[w.reason])}</p>` : `<p>Valve ${pct(w.valve)}.</p>`}${cap}`;
+      const guide = w.guide
+        ? `<p>Asked for ${pct(w.guide.valve)} until ${esc(clockTime(w.guide.until))}${w.guide.reason ? `: “${esc(w.guide.reason)}”` : ""}. Without a new instruction by then, the séance's own tests carry on.</p>`
+        : "";
+      body = `<p>Séance: ${esc(tests[w.test] || w.test)}.${extra}</p>${guide}${reasons[w.reason] ? `<p>${esc(reasons[w.reason])}</p>` : `<p>Valve ${pct(w.valve)}.</p>`}${cap}`;
     } else if (w.by === "control" && w.controller === "pi" && w.pi) {
       const p = w.pi;
       const short = w.target - w.room;

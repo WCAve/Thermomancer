@@ -238,6 +238,28 @@
     "cancel_seance": {
       "name": "Cancel séance",
       "description": "Cancel a planned séance, or stop the running one and hand the room back."
+    },
+    "guide_seance": {
+      "name": "Guide séance",
+      "description": "Choose the valve opening of the séance that is running, for a limited time, instead of its own tests. For an assistant that decides each step from the readings. The comfort limits, an open window and the reheat still win. Without a new instruction in time, the séance's own tests carry on.",
+      "fields": {
+        "valve": {
+          "name": "Valve",
+          "description": "How far to open the valve, in percent."
+        },
+        "hold_minutes": {
+          "name": "Hold",
+          "description": "How long this holds, 5 to 60 minutes, unless a new instruction replaces it."
+        },
+        "reason": {
+          "name": "Reason",
+          "description": "Why this step, shown on the panel and in the log."
+        }
+      }
+    },
+    "seance_status": {
+      "name": "Séance status",
+      "description": "How a room's séance stands: its limits, what decides the valve now, and the last three hours of readings in 5-minute steps. Changes nothing."
     }
   },
   "exceptions": {
@@ -249,6 +271,9 @@
     },
     "seance_not_planned": {
       "message": "That séance can't be planned: {error}."
+    },
+    "seance_not_guided": {
+      "message": "That séance can't be guided: {error}."
     }
   },
   "issues": {

@@ -6,6 +6,16 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Guided séances.** While a séance experiments, an assistant such as Claude (through
+  Home Assistant's MCP server) can choose each valve step from the readings, with
+  `thermomancer.guide_seance`: an opening, how long to hold it (5 to 60 minutes) and why.
+  `thermomancer.seance_status` returns the limits, what decides the valve and the last
+  three hours of readings. The comfort limits, an open window, a silent room sensor and
+  the reheat still win, and without a new instruction in time the séance's own tests carry
+  on. The panel shows the step and its reason. A guided séance never sets the dead band.
+
 ## [0.13.0] - 2026-12-17
 
 ### Added

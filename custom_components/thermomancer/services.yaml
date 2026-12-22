@@ -40,3 +40,37 @@ cancel_seance:
     entity:
       integration: thermomancer
       domain: climate
+
+guide_seance:
+  target:
+    entity:
+      integration: thermomancer
+      domain: climate
+  fields:
+    valve:
+      required: true
+      example: 14
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    hold_minutes:
+      required: true
+      example: 20
+      selector:
+        number:
+          min: 5
+          max: 60
+          unit_of_measurement: min
+    reason:
+      required: false
+      example: "Nothing at 12%, so trying 16%"
+      selector:
+        text:
+
+seance_status:
+  target:
+    entity:
+      integration: thermomancer
+      domain: climate
