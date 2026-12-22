@@ -40,6 +40,7 @@ from .const import (
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_OPENING,
+    CONF_WARN_UNREACHABLE,
     CONF_WINDOW_DETECTION,
     CONF_WINDOW_SENSORS,
     DEFAULT_COMFORT_MAX,
@@ -181,6 +182,9 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
             ): selector.BooleanSelector(),
             vol.Required(
                 CONF_USE_MODEL, default=d.get(CONF_USE_MODEL, True)
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_WARN_UNREACHABLE, default=d.get(CONF_WARN_UNREACHABLE, True)
             ): selector.BooleanSelector(),
             vol.Required(
                 CONF_LEARN_ONLY, default=d.get(CONF_LEARN_ONLY, False)

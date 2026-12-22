@@ -43,6 +43,7 @@ from .const import (
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_OPENING,
+    CONF_WARN_UNREACHABLE,
     CONF_WINDOW_DETECTION,
     CONF_WINDOW_SENSORS,
     CONTROL_EVERY_MINUTES,
@@ -246,6 +247,7 @@ class Room:
         self._quiet_until: datetime | None = None
         self.use_schedule = bool(cfg.get(CONF_USE_SCHEDULE, False))
         self.use_model = bool(cfg.get(CONF_USE_MODEL, True))
+        self.warn_unreachable = bool(cfg.get(CONF_WARN_UNREACHABLE, True))
         self.presets = {
             PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
             PRESET_ECO: float(cfg.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)),
@@ -1077,7 +1079,7 @@ class Room:
                 write_error=self.write_error,
                 **self._airco_health(now, r),
                 **self._trv_health(),
-                full_valve_short_minutes=full_minutes,
+                full_valve_short_minutes=full_minutes if self.warn_unreachable else 0.0,
                 target=self.target_at(now),
                 room_temperature=r.t_room,
             ),
@@ -1426,6 +1428,8 @@ class Room:
 
     async def async_resume_after_start(self) -> None:
         """At startup, pick heating control up again."""
+        if not self.warn_unreachable:
+            self.dismiss("reach")  # shown before the warning was switched off
         async with self._busy:
             if self.control_blocked() is None:
                 await self._sync_control()

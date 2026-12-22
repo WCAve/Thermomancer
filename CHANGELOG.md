@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+### Added
+
+- **Switch off the "can't reach its target" warning per room.** The new room option *Warn
+  when the target can't be reached* is on by default. Off, the room gets no notification
+  and no Repairs issue when its radiator can't deliver enough; heating stays the same.
+
 ## [0.14.0] - 2026-12-22
 
 ### Added

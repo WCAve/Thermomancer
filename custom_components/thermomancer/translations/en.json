@@ -63,6 +63,7 @@
             "eco_temperature": "Eco temperature",
             "use_schedule": "Follow a schedule",
             "use_model": "Use the learned model",
+            "warn_unreachable": "Warn when the target can't be reached",
             "learn_only": "Learn only",
             "inside_doors": "Inside door sensors",
             "humidity_sensor": "Humidity sensor (for showers)"
@@ -79,6 +80,7 @@
             "eco_temperature": "The Eco preset, and with a schedule whenever it says eco. 'Away' uses 'Never colder than'.",
             "use_schedule": "Off (the default): the thermostat holds the temperature you set, day and night, until you change it. On: it follows the room's weekly schedule (set with the thermomancer.set_schedule action; comfort from 07:00 and eco from 23:00 until you set one), and a temperature you set lasts until the schedule's next change.",
             "use_model": "On (the default): once the room's model has proven itself, heating plans ahead with it and times the reheat, and control uses the valve curve it learned. Off: heating always uses the simple controller with a standard valve curve. The model is still learned and shown, but never steers the radiator, and Thermomancer doesn't suggest séances or warn about drift. Useful for a radiator the model can't see well, for example when the TRV sits away from it.",
+            "warn_unreachable": "On (the default): you get a notification and a Repairs issue when the valve has been fully open for 3 hours and the room is still more than 0.3 °C below its target. Off: no warning for this room. Heating works the same either way. Useful for a room whose radiator often can't reach the target you set.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
             "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
             "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; the model learns how much heat it costs.",
@@ -109,6 +111,7 @@
             "eco_temperature": "Eco temperature",
             "use_schedule": "Follow a schedule",
             "use_model": "Use the learned model",
+            "warn_unreachable": "Warn when the target can't be reached",
             "learn_only": "Learn only",
             "inside_doors": "Inside door sensors",
             "humidity_sensor": "Humidity sensor (for showers)"
@@ -125,6 +128,7 @@
             "eco_temperature": "The Eco preset, and with a schedule whenever it says eco. 'Away' uses 'Never colder than'.",
             "use_schedule": "Off (the default): the thermostat holds the temperature you set, day and night, until you change it. On: it follows the room's weekly schedule (set with the thermomancer.set_schedule action; comfort from 07:00 and eco from 23:00 until you set one), and a temperature you set lasts until the schedule's next change.",
             "use_model": "On (the default): once the room's model has proven itself, heating plans ahead with it and times the reheat, and control uses the valve curve it learned. Off: heating always uses the simple controller with a standard valve curve. The model is still learned and shown, but never steers the radiator, and Thermomancer doesn't suggest séances or warn about drift. Useful for a radiator the model can't see well, for example when the TRV sits away from it.",
+            "warn_unreachable": "On (the default): you get a notification and a Repairs issue when the valve has been fully open for 3 hours and the room is still more than 0.3 °C below its target. Off: no warning for this room. Heating works the same either way. Useful for a room whose radiator often can't reach the target you set.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
             "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
             "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; the model learns how much heat it costs.",
