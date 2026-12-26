@@ -136,6 +136,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "why": _why(room),
             "dead_band": room.dead_band,
             "dead_band_measured": bool(room.opening_found),
+            "dead_band_set": room.dead_band_setting is not None,
             "opening_tested": room.valve_measured_at is not None,
             "cool_tau_h": room.cool_tau_h,
             "warmup_rate": room.warmup_rate,

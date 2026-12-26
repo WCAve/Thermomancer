@@ -6,6 +6,20 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-26
+
+### Added
+
+- **The model can learn a room's walls and furniture as a second store of heat.** Room air
+  warms within minutes of the valve opening and then levels off while the walls soak the
+  heat up. With one store of heat per room the model could only get one of the two right.
+  The new *Walls and furniture* term needs 72 hours of data and is only used in a room where
+  it predicts better on held-out data. On two real rooms it brought the 3-hour error from
+  0.54 to 0.42 °C and from 0.62 to 0.50 °C. Heating control still only uses a model that
+  stayed within 0.3 °C for a week.
+- **Set a room's valve dead band yourself**, with *Valve opens at (dead band)* in the room's
+  settings. It goes before what a séance's opening test measured; empty, nothing changes.
+
 ## [0.15.1] - 2026-12-22
 
 ### Fixed

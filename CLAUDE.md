@@ -34,7 +34,7 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   it off. It starts with the PI controller; the predictive planner is only used once the
   model has passed a week of shadow mode. The PI works in heat share and goes through a
   valve curve (`valve_for_heat`) that gives nothing up to the room's dead band (measured by
-  the séance's opening test, else 12%): the standard shape, or the room's learned one once
+  the séance's opening test, else 12%; the room option `valve_dead_band` goes before both): the standard shape, or the room's learned one once
   the planner's own condition holds. Safety and cap openings are heat shares too. The room option *Use the learned model*
   (`use_model`, on by default) keeps a room on the PI with the standard curve. The thermostat's Off holds `comfort_min`; Heat holds
   the temperature the user set. A schedule only applies when the user switched on the
@@ -78,7 +78,8 @@ Versatile Thermostat with a learned thermal model plus predictive valve control.
   - `coverage.py`: hours of data per valve regime and the séance suggestion, pure Python, unit-tested
   - `shower.py`: shower detection from a bathroom's humidity, pure Python, unit-tested
 - Optional model inputs (inside doors, showers, night setback, supply-pipe probe, the airco) are
-  candidates: a term is kept only when blocked cross-validation beats the model without it,
+  candidates, and so is the second heat store (`walls`: m, q; its temperature is never
+  measured but follows the room, see `follow_wall`): a term is kept only when blocked cross-validation beats the model without it,
   and its status (`*_status` on ModelFit) says what happened. Inside doors never stop
   heating; window sensors do.
 - `tests/`: pytest with `pytest-homeassistant-custom-component`. The room fixture defaults

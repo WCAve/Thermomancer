@@ -34,6 +34,7 @@ from .model import (
     SHOWER_HOLD_STEPS,
     STEP_SECONDS,
     ModelFit,
+    follow_wall,
 )
 
 GATE_DAYS = 7.0
@@ -72,6 +73,7 @@ class StepObs:
     door: float = 0.0  # share of the step an inside door was open
     shower: float = 0.0  # share of the step a shower ran
     t_sup: float | None = None  # supply-pipe probe, °C
+    wall: float | None = None  # the walls' temperature (see model)
 
 
 @dataclass
@@ -152,6 +154,10 @@ class ShadowScorer:
         # (ts, horizon steps, predicted, actual, temperature at the start)
         self.errors: deque[tuple[float, int, float, float, float]] = deque()
         self._acc: _Acc | None = None
+        # The walls' temperature now, the step it is for, and the fit it started from.
+        self.wall: float | None = None
+        self._wall_step: int | None = None
+        self._wall_fit: float | None = None
 
     # ---------------------------------------------------------------- storage
 
@@ -216,9 +222,26 @@ class ShadowScorer:
         acc.window = acc.window or window_open
         return closed
 
+    def _follow_wall(self, step: int, t_room: float | None, fit: ModelFit | None) -> None:
+        """Move the walls' temperature along with the room.
+
+        Every new fit knows it from the whole learning window, so it starts there again:
+        after a restart nothing has to be remembered.
+        """
+        if fit is not None and fit.wall is not None and fit.fitted_at != self._wall_fit:
+            self.wall, self._wall_step = fit.wall, fit.wall_step
+            self._wall_fit = fit.fitted_at
+        if t_room is None:
+            return
+        steps = 1 if self._wall_step is None else step - self._wall_step
+        if steps > 0:
+            self.wall = follow_wall(self.wall, t_room, steps)
+            self._wall_step = step
+
     def _close(self, acc: _Acc, now: float, fit: ModelFit | None) -> None:
         if acc.n < MIN_MINUTES:
             return
+        self._follow_wall(acc.step, _mean(acc.rooms), fit)
         known = [u for u in acc.us if u is not None]
         obs = StepObs(
             step=acc.step,
@@ -233,6 +256,7 @@ class ShadowScorer:
             door=_mean(acc.doors) or 0.0,
             shower=_mean(acc.showers) or 0.0,
             t_sup=_mean(acc.sups),
+            wall=self.wall,
         )
         if self.buffer and self.buffer[-1].step != obs.step - 1:
             self.buffer.clear()  # a gap: replays can't cross it
@@ -257,9 +281,14 @@ class ShadowScorer:
         assert start.t_room is not None and start.t_rad is not None
         assert end.t_room is not None
         full = all(o.u is not None for o in window[:-1])
+        if not full and fit.coefficients.get("q", 0.0) > 0:
+            return  # the valve heats the air directly, and nobody knows where it was
         t_room, t_rad = start.t_room, start.t_rad
+        wall = start.wall if start.wall is not None else start.t_room
         for o in window[:-1]:
+            before = t_room
             extra = {"hour": o.hour, "door": o.door, "shower": o.shower, "t_supply": o.t_sup}
+            extra["t_wall"] = wall
             if full:
                 t_room, t_rad = fit.step(
                     t_room, t_rad, o.u or 0.0, o.t_out, o.p_kw, o.p_air, **extra
@@ -268,6 +297,7 @@ class ShadowScorer:
                 # Room part only: the radiator follows what was measured.
                 assert o.t_rad is not None
                 t_room, _ = fit.step(t_room, o.t_rad, 0.0, o.t_out, o.p_kw, o.p_air, **extra)
+            wall = follow_wall(wall, before)
             if not math.isfinite(t_room):
                 return
         self.errors.append(
@@ -363,6 +393,7 @@ def forecast(
     door: float = 0.0,
     shower: float = 0.0,
     t_supply: float | None = None,
+    t_wall: float | None = None,
 ) -> float | None:
     """Room temperature after `steps` 5-minute steps with all inputs held.
 
@@ -370,7 +401,9 @@ def forecast(
     """
     if not fit.usable:
         return None
+    wall = t_room if t_wall is None else t_wall
     for i in range(steps):
+        before = t_room
         # The air conditioner and an open door are assumed to stay for an hour, a
         # shower for a quarter of an hour.
         t_room, t_rad = fit.step(
@@ -384,7 +417,9 @@ def forecast(
             door=door if i < DOOR_HOLD_STEPS else 0.0,
             shower=shower if i < SHOWER_HOLD_STEPS else 0.0,
             t_supply=t_supply,
+            t_wall=wall,
         )
+        wall = follow_wall(wall, before)
         if not math.isfinite(t_room):
             return None
     return t_room

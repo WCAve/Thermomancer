@@ -39,6 +39,7 @@ from .const import (
     CONF_USE_MODEL,
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
+    CONF_VALVE_DEAD_BAND,
     CONF_VALVE_OPENING,
     CONF_WARN_UNREACHABLE,
     CONF_WINDOW_DETECTION,
@@ -121,6 +122,15 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
             ): selector.EntitySelector(selector.EntitySelectorConfig(domain="number")),
             _opt(CONF_VALVE_CLOSING, d): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="number")
+            ),
+            _opt(CONF_VALVE_DEAD_BAND, d): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=40,
+                    step=1,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
             ),
             _opt(CONF_HEAT_SOURCES, d): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True)

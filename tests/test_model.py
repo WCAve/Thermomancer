@@ -6,12 +6,15 @@ import math
 import random
 from unittest.mock import patch
 
+import numpy as np
+
 from custom_components.thermomancer import model
 from custom_components.thermomancer.model import (
     ModelFit,
     Row,
     confidence,
     fit_room,
+    follow_wall,
     recency_weights,
     resample,
 )
@@ -310,6 +313,108 @@ def test_a_model_with_all_its_heat_in_the_outdoor_term_is_used() -> None:
     # Only ever seen in weather where that term gives nothing: not usable.
     fit.default_outdoor = 16.0
     assert not fit.usable
+
+
+def _two_store_rows(hours: int) -> list[Row]:
+    """A room whose air warms at once and whose walls follow slowly."""
+    k = {"a": 0.0, "b": 0.02, "c": 1.0, "d": 0.0, "e": 8.0, "f": 0.5, "g": 0.0}
+    house = ModelFit(coefficients=k | {"n": 3.0, "m": 0.3, "q": 2.5})
+    t_room = t_rad = wall = 19.0
+    rng = random.Random(1)
+    rows = []
+    for i in range(hours * 12):
+        valve = (0.0, 100.0, 0.0, 40.0, 0.0, 20.0)[i // 24 % 6]
+        t_out = 6.0 + 3.0 * math.sin(2 * math.pi * i / 288)
+        p_kw = 0.15 if i // 40 % 2 else 0.0
+        for minute in range(5):
+            rows.append(
+                Row(
+                    ts=START + 300 * i + 60 * minute,
+                    t_room=round(t_room + rng.gauss(0, 0.02), 2),
+                    t_radiator=round(t_rad + rng.gauss(0, 0.1), 1),
+                    t_outdoor=round(t_out, 1),
+                    valve=valve,
+                    heat_power=p_kw * 1000,
+                    window_open=False,
+                    mode="control_pi",
+                )
+            )
+        before = t_room
+        t_room, t_rad = house.step(t_room, t_rad, valve / 100, t_out, p_kw, t_wall=wall)
+        wall = follow_wall(wall, before)
+    return rows
+
+
+def test_learns_the_walls_as_a_second_store_of_heat() -> None:
+    rows = _two_store_rows(96)
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.walls_status == "used"
+    assert fit.usable
+    assert fit.coefficients["q"] > 0
+    assert fit.coefficients["m"] > 0
+    assert fit.rmse_3h is not None and fit.rmse_3h < 0.15
+    assert fit.wall is not None and fit.wall_step == int(rows[-1].ts // 300)
+    # An open valve warms the room, whatever the radiator part says.
+    assert fit.valve_helps(20.0, 20.0)
+    # Cold walls slow the warm-up down.
+    warm = fit.warmup_minutes(18.0, 18.0, 20.0, 6.0, t_wall=20.0)
+    cold = fit.warmup_minutes(18.0, 18.0, 20.0, 6.0, t_wall=16.0)
+    assert warm is not None
+    assert cold is None or cold > warm
+
+
+def test_the_walls_need_enough_data() -> None:
+    assert fit_room(simulate(48), now=START).walls_status == "none"
+    # A house with one store of heat doesn't get imaginary walls.
+    rows = simulate(96, seed=6)
+    fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.coefficients.get("m", 0.0) < 0.02
+    assert fit.rmse_3h is not None and fit.rmse_3h < 0.1
+    # Four days with the valve shut say nothing about its heat.
+    shut = [Row(**{**r.__dict__, "valve": 0.0}) for r in _two_store_rows(96)]
+    fit = fit_room(shut, now=shut[-1].ts)
+    assert fit.walls_status == "none"
+    assert "q" not in fit.coefficients
+
+
+def test_the_walls_must_win_clearly() -> None:
+    with patch.object(model, "WALLS_MAX_ERROR_SHARE", 0.0):
+        rows = simulate(96, seed=6)
+        fit = fit_room(rows, now=rows[-1].ts)
+    assert fit.walls_status == "rejected"
+    assert "q" not in fit.coefficients
+
+
+def test_a_trace_of_direct_heat_is_not_a_valve_that_heats() -> None:
+    fit = ModelFit(coefficients={"a": 0.1, "w": 4.0, "q": 0.02}, status="fitted")
+    fit.default_outdoor = 18.0
+    assert not fit.usable
+    assert not fit.valve_helps(18.0, 20.0)
+    assert fit.valve_helps(5.0, 20.0)
+    fit.coefficients["q"] = 1.0
+    assert fit.usable
+    assert fit.valve_helps(18.0, 20.0)
+
+
+def test_stepping_with_walls_matches_the_vectorised_model() -> None:
+    k = {"a": 0.05, "b": 0.02, "c": 1.0, "d": 0.1, "e": 8.0, "f": 0.5, "g": 0.1, "n": 3.0}
+    fit = ModelFit(coefficients=k | {"m": 0.3, "q": 1.5})
+    series = resample(_two_store_rows(24))
+    series.wall = model._walls(series)
+    room, rad = model._simulate(
+        fit.coefficients, series, np.array([100]), model._outdoor(series, None)
+    )
+    t_room, t_rad = float(series.t_room[100]), float(series.t_rad[100])
+    wall: float | None = float(series.wall[100])
+    for j in range(36):
+        i = 100 + j
+        before = t_room
+        t_room, t_rad = fit.step(
+            t_room, t_rad, series.u[i], series.t_out[i], series.p_kw[i], t_wall=wall
+        )
+        wall = follow_wall(wall, before)
+        assert abs(t_room - room[0, j]) < 1e-9
+        assert abs(t_rad - rad[0, j]) < 1e-9
 
 
 def test_a_model_that_cant_heat_the_room_is_not_used() -> None:

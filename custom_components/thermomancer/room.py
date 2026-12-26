@@ -42,6 +42,7 @@ from .const import (
     CONF_USE_MODEL,
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
+    CONF_VALVE_DEAD_BAND,
     CONF_VALVE_OPENING,
     CONF_WARN_UNREACHABLE,
     CONF_WINDOW_DETECTION,
@@ -247,6 +248,8 @@ class Room:
         self._quiet_until: datetime | None = None
         self.use_schedule = bool(cfg.get(CONF_USE_SCHEDULE, False))
         self.use_model = bool(cfg.get(CONF_USE_MODEL, True))
+        dead = cfg.get(CONF_VALVE_DEAD_BAND)
+        self.dead_band_setting: float | None = float(dead) if dead is not None else None
         self.warn_unreachable = bool(cfg.get(CONF_WARN_UNREACHABLE, True))
         self.presets = {
             PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
@@ -521,6 +524,7 @@ class Room:
             r.t_outdoor,
             (r.heat_power or 0.0) / 1000,
             r.t_supply,
+            self.shadow.wall,
         )
 
     @property
@@ -530,10 +534,20 @@ class Room:
 
     @property
     def dead_band(self) -> float:
-        """Percent open below which the valve gives no heat: measured, or the default."""
+        """Percent open below which the valve gives no heat: set by you, measured, or default."""
+        if self.dead_band_setting is not None:
+            return self.dead_band_setting
         if self.opening_found and self.valve_dead_band is not None:
             return self.valve_dead_band
         return DEFAULT_DEAD_BAND
+
+    @property
+    def model_dead_band(self) -> float:
+        """The dead band the model learns with: 0 (learn the curve) until it is known."""
+        known = self.dead_band_setting is not None or (
+            self.opening_found and self.valve_dead_band is not None
+        )
+        return self.dead_band if known else 0.0
 
     def valve_for(self, heat: float) -> float:
         """The opening (percent) for this share of full heat, on the room's curve."""
@@ -624,8 +638,7 @@ class Room:
         self.forecast_1h = forecast(*args, H1, r.p_air, **extra)
         self.forecast_3h = forecast(*args, H3, r.p_air, **extra)
 
-    @staticmethod
-    def _ahead(now: datetime, r: Readings, steps: int) -> dict[str, Any]:
+    def _ahead(self, now: datetime, r: Readings, steps: int) -> dict[str, Any]:
         """The inputs a forecast from now holds or knows ahead: hours, door, shower, water."""
         return {
             "hours": [
@@ -635,6 +648,7 @@ class Room:
             "door": float(bool(r.door_open)),
             "shower": float(bool(r.shower)),
             "t_supply": r.t_supply,
+            "t_wall": self.shadow.wall,
         }
 
     def _control_forecast(
@@ -1028,8 +1042,13 @@ class Room:
             if self.opening_found:
                 self.notify(
                     f"The valve gives no heat up to {self.valve_dead_band:.0f}% open; heat "
-                    f"comes through by {self.valve_dead_band + 2:.0f}%. Heating control "
-                    "now uses that."
+                    f"comes through by {self.valve_dead_band + 2:.0f}%. "
+                    + (
+                        "Heating control now uses that."
+                        if self.dead_band_setting is None
+                        else f"Heating control keeps the {self.dead_band_setting:.0f}% set "
+                        "in the room's settings."
+                    )
                 )
             else:
                 self.notify(
@@ -1270,8 +1289,7 @@ class Room:
             and r.t_radiator is not None
             # In mild weather a model with its heat in the outdoor term can say that
             # opening the valve does nothing: the planner would never heat.
-            and fit.valve_gain(r.t_outdoor, r.t_radiator, dt_util.as_local(now).hour, r.t_supply)
-            > 0
+            and fit.valve_helps(r.t_outdoor, r.t_radiator, dt_util.as_local(now).hour, r.t_supply)
         ):
             made = self._plan_made_at
             self.model_correction = self._correction(now)

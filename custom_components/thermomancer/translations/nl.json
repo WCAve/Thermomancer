@@ -48,6 +48,7 @@
             "trv": "Radiatorthermostaat (TRV)",
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
+            "valve_dead_band": "Klep geeft warmte vanaf (dode zone)",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "airco": "Airco",
             "airco_frequency": "Compressorfrequentie van de airco",
@@ -71,6 +72,7 @@
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
+            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg om te gebruiken wat de openingstest van een seance gemeten heeft, of tot die tijd 12%. De regeling en het model gebruiken dit allebei.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
             "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. Thermomancer neemt hem alleen op en leert zijn effect; hij schakelt hem nooit.",
             "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
@@ -96,6 +98,7 @@
             "trv": "Radiatorthermostaat (TRV)",
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
+            "valve_dead_band": "Klep geeft warmte vanaf (dode zone)",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "airco": "Airco",
             "airco_frequency": "Compressorfrequentie van de airco",
@@ -119,6 +122,7 @@
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
+            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg om te gebruiken wat de openingstest van een seance gemeten heeft, of tot die tijd 12%. De regeling en het model gebruiken dit allebei.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
             "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. Thermomancer neemt hem alleen op en leert zijn effect; hij schakelt hem nooit.",
             "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",

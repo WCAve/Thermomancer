@@ -20,7 +20,14 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from typing import Any
 
-from .model import DOOR_HOLD_STEPS, DT_HOURS, SHOWER_HOLD_STEPS, STEP_SECONDS, ModelFit
+from .model import (
+    DOOR_HOLD_STEPS,
+    DT_HOURS,
+    SHOWER_HOLD_STEPS,
+    STEP_SECONDS,
+    ModelFit,
+    follow_wall,
+)
 
 PRESET_COMFORT = "comfort"
 PRESET_ECO = "eco"
@@ -185,6 +192,8 @@ class PlanInput:
     door: float = 0.0
     shower: float = 0.0
     t_supply: float | None = None
+    # The walls' temperature now (see model); the room's own when unknown.
+    t_wall: float | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +212,7 @@ class Plan:
 
 def _rollout(fit: ModelFit, inp: PlanInput, blocks: Sequence[float]) -> tuple[float, list[float]]:
     t_room, t_rad = inp.t_room, inp.t_rad
+    wall = t_room if inp.t_wall is None else inp.t_wall
     cost = 0.0
     temps = []
     prev = blocks[0]
@@ -210,6 +220,7 @@ def _rollout(fit: ModelFit, inp: PlanInput, blocks: Sequence[float]) -> tuple[fl
         cost += W_MOVE * abs(u - prev) * 100 if b else 0.0
         prev = u
         for k in range(b * BLOCK_STEPS, (b + 1) * BLOCK_STEPS):
+            before = t_room
             t_room, t_rad = fit.step(
                 t_room,
                 t_rad,
@@ -220,7 +231,9 @@ def _rollout(fit: ModelFit, inp: PlanInput, blocks: Sequence[float]) -> tuple[fl
                 door=inp.door if k < DOOR_HOLD_STEPS else 0.0,
                 shower=inp.shower if k < SHOWER_HOLD_STEPS else 0.0,
                 t_supply=inp.t_supply,
+                t_wall=wall,
             )
+            wall = follow_wall(wall, before)
             t_room += inp.correction * DT_HOURS
             if not math.isfinite(t_room):
                 return math.inf, temps
@@ -353,6 +366,7 @@ def forecast_pi(
     door: float = 0.0,
     shower: float = 0.0,
     t_supply: float | None = None,
+    t_wall: float | None = None,
     curve_n: float = DEFAULT_CURVE_N,
     dead_band: float = DEFAULT_DEAD_BAND,
 ) -> list[float]:
@@ -362,10 +376,12 @@ def forecast_pi(
     `correction` (°C per hour) is added as in the planner.
     """
     pi = replace(pi)
+    wall = t_room if t_wall is None else t_wall
     out = []
     for k, target in enumerate(goals):
         heat = pi.update(target, t_room, p_kw, STEP_SECONDS / 60)
         u = valve_for_heat(heat, curve_n, dead_band) / 100
+        before = t_room
         t_room, t_rad = fit.step(
             t_room,
             t_rad,
@@ -376,7 +392,9 @@ def forecast_pi(
             door=door if k < DOOR_HOLD_STEPS else 0.0,
             shower=shower if k < SHOWER_HOLD_STEPS else 0.0,
             t_supply=t_supply,
+            t_wall=wall,
         )
+        wall = follow_wall(wall, before)
         t_room += correction * DT_HOURS
         if not math.isfinite(t_room):
             break

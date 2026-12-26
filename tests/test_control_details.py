@@ -153,6 +153,26 @@ async def test_the_out_of_reach_warning_can_be_switched_off(hass: HomeAssistant,
     assert notification not in hass.data["persistent_notification"]
 
 
+async def test_the_dead_band_can_be_set_by_hand(hass: HomeAssistant) -> None:
+    """The room's setting goes before the measured dead band; without it, nothing changes."""
+    entry, room_id, _ = await setup(hass, learn_only=False)
+    room = entry.runtime_data.rooms[room_id]
+    assert (room.dead_band, room.model_dead_band) == (12.0, 0.0)
+    room.opening_found, room.valve_dead_band = True, 20.0
+    assert (room.dead_band, room.model_dead_band) == (20.0, 20.0)
+
+
+async def test_a_set_dead_band_goes_before_the_measured_one(hass: HomeAssistant) -> None:
+    entry, room_id, _ = await setup(hass, learn_only=False, valve_dead_band=18)
+    room = entry.runtime_data.rooms[room_id]
+    assert (room.dead_band, room.model_dead_band) == (18.0, 18.0)
+    room.opening_found, room.valve_dead_band = True, 20.0
+    assert (room.dead_band, room.model_dead_band) == (18.0, 18.0)
+    assert room.valve_for(1) == 19
+    assert room.valve_for(0) == 0
+    assert room.valve_for(100) == 100
+
+
 def test_the_room_form_offers_the_out_of_reach_warning() -> None:
     """On for new rooms and rooms from before the option; a room's Off is kept."""
     from custom_components.thermomancer.config_flow import _room_schema

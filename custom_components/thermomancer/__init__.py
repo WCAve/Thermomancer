@@ -250,12 +250,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             tz = dt_util.get_default_time_zone()
 
             def work() -> ModelFit:
-                dead = room.valve_dead_band if room.opening_found else None
                 return fit_room(
                     db.fetch(room.id, since),
                     now=now,
                     tz=tz,
-                    dead_band=(dead or 0.0) / 100,
+                    dead_band=room.model_dead_band / 100,
                 )
 
             try:

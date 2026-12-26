@@ -10,6 +10,16 @@ own sensor sees it), and steps them forward in 5-minute steps:
 
 with u the valve opening (0..1), P the other heat sources in kW, rates per hour.
 
+A room may also get a second store of heat, its walls and furniture (the "walls" term):
+
+    room:      dT_room/dt = ... + m (T_wall - T_room) + q phi(u)
+    walls:     dT_wall/dt = (T_room - T_wall) / WALL_HOURS
+
+Room air warms within minutes of the valve opening and then levels off while the walls
+soak the heat up; one store can only be right about one of the two. q is the valve's heat
+reaching the air directly, without waiting for the TRV's slow reading. T_wall isn't
+measured: it follows the room temperature with a lag of WALL_HOURS.
+
 - phi is the valve curve: a radiator valve passes most of its water in the first part of
   its travel, so n > 1 makes small openings count for more. n = 1 is a straight line.
 - w lets the heat a fully open valve brings depend on the outdoor temperature: a building
@@ -43,7 +53,7 @@ aren't required.
 Validation is honest: the known-valve data is cut into blocks in time order, each
 block is predicted by a model fitted without it, and 1-hour and 3-hour forecasts are
 scored against "the temperature stays the same" (persistence), the baseline to beat.
-A model that can't say how the valve heats the room (a or e at zero) isn't used.
+A model that can't say how the valve heats the room isn't used (see _valve_heats).
 """
 
 from __future__ import annotations
@@ -88,7 +98,7 @@ KNOWN_VALVE_MODES = ("seance", "control")
 
 ROOM_TERMS = ("a", "b", "c", "d", "h", "k", "o", "s")
 RADIATOR_TERMS = ("e", "f", "g", "w", "n", "z", "x")
-NON_NEGATIVE = {"a", "b", "c", "e", "f", "h", "k", "w", "s", "z", "x"}
+NON_NEGATIVE = {"a", "b", "c", "e", "f", "h", "k", "w", "s", "z", "x", "m", "q"}
 # Coefficients that aren't fitted numbers: the night window, in local hours.
 SETTINGS = ("n", "night_start", "night_end")
 
@@ -127,8 +137,30 @@ SHOWER_HOLD_STEPS = 3
 # Steps after a shower or the air conditioner running that are still left out of
 # training while the model has no term for it (the heat lingers).
 UNEXPLAINED_AFTER_STEPS = 6
-# The candidate terms, in the order they are tried. "probe" replaces "supply" and "night".
-CANDIDATES = ("probe", "airco", "supply", "night", "door", "shower")
+# The walls follow the room temperature with this lag (hours).
+WALL_HOURS = 24.0
+# The walls term needs this much known-valve data: enough heating and cooling to tell the
+# two stores apart.
+MIN_WALLS_HOURS = 72.0
+# With the valve open past its dead band for this long: a room that was never heated says
+# nothing about the heat reaching the air, and q would keep its starting value.
+MIN_WALLS_OPEN_HOURS = 4.0
+# And it must beat the simpler model clearly: at most this share of its 3-hour error.
+WALLS_MAX_ERROR_SHARE = 0.95
+# Its fit has no 5-minute first stage to start from (the walls hardly show in 5 minutes),
+# so it starts from a typical room. Large errors count linearly beyond WALLS_HUBER °C:
+# an unnoticed airing shouldn't bend everything else.
+WALLS_START = {"a": 0.05, "b": 0.02, "d": 0.0, "f": 0.6, "g": 0.0, "n": 4.0, "m": 0.3, "q": 0.3}
+WALLS_HUBER = 0.5
+WALLS_RADIATOR_WEIGHT = 0.15
+WALLS_ITERATIONS = 40
+WALLS_RATE_MAX = 5.0  # per hour, for m and q
+# Less heat to the air than this (q, °C per hour at full valve) is a rounding error of the
+# fit, not a sign that the valve heats the room.
+MIN_DIRECT_HEAT = 0.1
+# The candidate terms, in the order they are tried. "probe" replaces "supply" and "night";
+# "walls" comes last, on top of whatever the others left.
+CANDIDATES = ("probe", "airco", "supply", "night", "door", "shower", "walls")
 
 
 @dataclass(frozen=True)
@@ -172,6 +204,7 @@ class Series:
     shower: np.ndarray | None = None  # share of the step a shower ran
     t_sup: np.ndarray | None = None  # supply water °C (NaN when not reported)
     hour: np.ndarray | None = None  # local hour the step started
+    wall: np.ndarray | None = None  # the walls' temperature at each step (follow_wall)
 
     @property
     def known(self) -> np.ndarray:
@@ -181,6 +214,31 @@ class Series:
     def __len__(self) -> int:
         """Number of steps."""
         return len(self.step)
+
+
+def follow_wall(wall: float | None, t_room: float | None, steps: int = 1) -> float | None:
+    """The walls' temperature after `steps` 5-minute steps with the room at t_room.
+
+    Starts at the room temperature when nothing is known yet.
+    """
+    if t_room is None:
+        return wall
+    if wall is None:
+        return t_room
+    return wall + (1.0 - math.exp(-max(0, steps) * DT_HOURS / WALL_HOURS)) * (t_room - wall)
+
+
+def _walls(series: Series) -> np.ndarray:
+    """The walls' temperature at every step, from the room temperatures up to it."""
+    out = np.empty(len(series))
+    wall: float | None = None
+    last = 0
+    for i, (step, t_room) in enumerate(zip(series.step, series.t_room, strict=True)):
+        if not np.isnan(t_room):
+            wall = follow_wall(wall, float(t_room), int(step) - last)
+            last = int(step)
+        out[i] = np.nan if wall is None else wall
+    return out
 
 
 def is_night(hour: float, start: float, end: float) -> bool:
@@ -221,6 +279,10 @@ class ModelFit:
     probe_status: str = "none"  # the supply-pipe probe (x)
     door_status: str = "none"  # an open inside door (o)
     shower_status: str = "none"  # a shower (s)
+    walls_status: str = "none"  # walls and furniture as a second store of heat (m, q)
+    # The walls' temperature at the end of the training data, and that 5-minute step.
+    wall: float | None = None
+    wall_step: int | None = None
     # Whether the coefficients were refined on 3-hour forecasts (kept only when that
     # validated better than the 5-minute fit alone).
     refined: bool = False
@@ -229,8 +291,7 @@ class ModelFit:
     def usable(self) -> bool:
         """True when there is a model that knows how the valve heats the room."""
         k = self.coefficients
-        heats = _valve_heats(k, self.default_outdoor)
-        return self.status == "fitted" and k.get("a", 0.0) > 0 and heats
+        return self.status == "fitted" and _valve_heats(k, self.default_outdoor)
 
     @property
     def learning_hours(self) -> float:
@@ -308,6 +369,18 @@ class ModelFit:
             gain -= k["z"]
         return gain
 
+    def valve_helps(
+        self,
+        t_out: float | None,
+        t_rad: float,
+        hour: float | None = None,
+        t_supply: float | None = None,
+    ) -> bool:
+        """True when the model expects an open valve to warm the room right now."""
+        k = self.coefficients
+        through_radiator = k.get("a", 0.0) > 0 and self.valve_gain(t_out, t_rad, hour, t_supply) > 0
+        return through_radiator or k.get("q", 0.0) >= MIN_DIRECT_HEAT
+
     def step(
         self,
         t_room: float,
@@ -321,12 +394,15 @@ class ModelFit:
         door: float = 0.0,
         shower: float = 0.0,
         t_supply: float | None = None,
+        t_wall: float | None = None,
     ) -> tuple[float, float]:
         """Advance one 5-minute step.
 
         p_air: air conditioner kW, + heating, - cooling. hour: local hour (for the night
         setback). door, shower: share of the step an inside door was open or a shower ran.
-        t_supply: the supply-pipe probe's reading.
+        t_supply: the supply-pipe probe's reading. t_wall: the walls' temperature, which
+        the caller moves along with follow_wall (without it, the walls are as warm as the
+        room).
         """
         k = self.coefficients
         out = t_out if t_out is not None else self.default_outdoor
@@ -343,6 +419,9 @@ class ModelFit:
         )
         u = float(open_share(u, k.get("u0", 0.0)))
         phi = 1.0 - (1.0 - min(1.0, max(0.0, u))) ** k.get("n", 1.0)
+        d_room += k.get("q", 0.0) * phi
+        if t_wall is not None:
+            d_room += k.get("m", 0.0) * (t_wall - t_room)
         d_rad = (
             self.valve_gain(t_out, t_rad, hour, t_supply) * phi
             - k.get("f", 0.0) * (t_rad - t_room)
@@ -367,14 +446,20 @@ class ModelFit:
         t_out: float | None,
         p_kw: float = 0.0,
         t_supply: float | None = None,
+        t_wall: float | None = None,
     ) -> int | None:
         """Minutes with the valve fully open until the room reaches target, or None."""
         if not self.usable:
             return None
         if t_room >= target:
             return 0
+        wall = t_room if t_wall is None else t_wall
         for n in range(1, MAX_WARMUP_STEPS + 1):
-            t_room, t_rad = self.step(t_room, t_rad, 1.0, t_out, p_kw, t_supply=t_supply)
+            before = t_room
+            t_room, t_rad = self.step(
+                t_room, t_rad, 1.0, t_out, p_kw, t_supply=t_supply, t_wall=wall
+            )
+            wall = follow_wall(wall, before)
             if not math.isfinite(t_room):
                 return None
             if t_room >= target:
@@ -385,9 +470,15 @@ class ModelFit:
 def _valve_heats(k: dict[str, float], default_outdoor: float | None) -> bool:
     """True when the coefficients say an open valve heats the radiator.
 
-    The heat may sit in e, in the supply-pipe term x, or all of it in the outdoor term
-    w (with e at zero), as long as it is cold enough outside for that one to give heat.
+    The heat may reach the air directly (q). Otherwise it goes through the radiator, which
+    must then warm the room (a), and may sit in e, in the supply-pipe term x, or all of it
+    in the outdoor term w (with e at zero), as long as it is cold enough outside for that
+    one to give heat.
     """
+    if k.get("q", 0.0) >= MIN_DIRECT_HEAT:
+        return True
+    if k.get("a", 0.0) <= 0:
+        return False
     if k.get("e", 0.0) > 0 or k.get("x", 0.0) > 0:
         return True
     return k.get("w", 0.0) > 0 and default_outdoor is not None and default_outdoor < T_REF
@@ -730,8 +821,11 @@ def _simulate(
             if series.t_sup is not None
             else np.full(len(series), fallback)
         )
+    m, q = k.get("m", 0.0), k.get("q", 0.0)
     tr = series.t_room[starts].copy()
     trad = series.t_rad[starts].copy()
+    wall = tr.copy() if series.wall is None else series.wall[starts].copy()
+    lag = 1.0 - math.exp(-DT_HOURS / WALL_HOURS)
     room = np.empty((len(starts), horizon))
     rad = np.empty((len(starts), horizon))
     for step in range(horizon):
@@ -754,6 +848,8 @@ def _simulate(
             if night is not None:
                 gain = gain - z * night[i]
         phi = 1.0 - (1.0 - np.clip(series.u[i], 0.0, 1.0)) ** n
+        d_room = d_room + q * phi + m * (wall - tr)
+        wall = wall + lag * (tr - wall)
         d_rad = gain * phi - f * (trad - tr) + g
         tr = tr + DT_HOURS * d_room
         trad = trad + DT_HOURS * d_rad
@@ -770,6 +866,8 @@ def _bounds(name: str) -> tuple[float, float]:
         return 1.0, VALVE_SHAPE_MAX
     if name == "b":
         return B_MIN, B_MAX
+    if name in ("m", "q"):
+        return 0.0, WALLS_RATE_MAX
     if name in NON_NEGATIVE:
         return 0.0, math.inf
     return -math.inf, math.inf
@@ -783,13 +881,18 @@ def _refine(
     default_outdoor: float | None,
     free: Sequence[str],
     default_supply: float | None = None,
+    *,
+    radiator_weight: float = RADIATOR_WEIGHT,
+    iterations: int = REFINE_ITERATIONS,
+    huber: float | None = None,
 ) -> dict[str, float]:
     """Refine the coefficients on 3-hour forecasts (Levenberg-Marquardt).
 
     The first-stage fit is judged on 5-minute changes, where small errors in the
     radiator line hardly show; rolled forward for hours they add up. This minimises
     what validation measures instead. It only ever accepts a step that lowers the
-    error, so it can't end up worse than where it started.
+    error, so it can't end up worse than where it started. With `huber`, errors beyond
+    that many °C count linearly instead of squared.
     """
     starts = _starts(series, mask & series.known & series.usable, REFINE_EVERY)
     if len(starts) < 3:
@@ -811,17 +914,22 @@ def _refine(
         r = np.concatenate(
             [
                 ((room - room_true) * root).ravel(),
-                ((rad - rad_true) * root * RADIATOR_WEIGHT).ravel(),
+                ((rad - rad_true) * root * radiator_weight).ravel(),
                 [prior * (k.get("b", B_PRIOR) - B_PRIOR)],
             ]
         )
-        return np.where(np.isfinite(r), r, 1e3)
+        r = np.where(np.isfinite(r), r, 1e3)
+        if huber is not None:
+            size = np.abs(r)
+            far = np.sqrt(np.maximum(2 * huber * size - huber**2, 0.0))
+            r = np.sign(r) * np.where(size <= huber, size, far)
+        return r
 
     values = np.clip(np.array([coef[name] for name in names]), lower, upper)
     r = residuals(values)
     cost = float(r @ r)
     mu = 1e-3
-    for _ in range(REFINE_ITERATIONS):
+    for _ in range(iterations):
         jac = np.empty((len(r), len(values)))
         for j in range(len(values)):
             step = 1e-4 * max(abs(values[j]), 1e-2)
@@ -899,13 +1007,31 @@ def _fit(
     if not room or not radiator:
         return {}
     coef = room | radiator
-    if "refine" not in terms:
+    walls = "walls" in terms
+    if walls:
+        coef |= WALLS_START
+    elif "refine" not in terms:
         return coef
     free = ["a", "b", "d", "f", "g", "n"]
+    if walls:
+        free += ["m", "q"]
     free.append("x" if coef.get("x", 0.0) > 0 else "e")
     free += [name for name in ("c", "h", "k", "w", "z", "s") if coef.get(name, 0.0) > 0]
     if coef.get("o", 0.0) != 0:
         free.append("o")
+    if walls:
+        return _refine(
+            series,
+            mask,
+            coef,
+            w,
+            default_outdoor,
+            free,
+            default_supply,
+            radiator_weight=WALLS_RADIATOR_WEIGHT,
+            iterations=WALLS_ITERATIONS,
+            huber=WALLS_HUBER,
+        )
     return _refine(series, mask, coef, w, default_outdoor, free, default_supply)
 
 
@@ -1024,6 +1150,10 @@ def _present(series: Series, known: np.ndarray, default_outdoor: float | None) -
         series.shower is not None
         and (series.shower[series.usable] > 0).sum() * hours >= MIN_SHOWER_HOURS
     )
+    present["walls"] = bool(
+        known.sum() * hours >= MIN_WALLS_HOURS
+        and (np.nan_to_num(series.u[known]) > 0).sum() * hours >= MIN_WALLS_OPEN_HOURS
+    )
     return present
 
 
@@ -1100,6 +1230,10 @@ def _fit_and_validate(
     result.coverage = measure_coverage(series.step, series.u, series.usable, DT_HOURS)
     if dead_band > 0:
         series = replace(series, u=open_share(series.u, dead_band))
+    series.wall = _walls(series)
+    if len(series) and not np.isnan(series.wall[-1]):
+        result.wall = round(float(series.wall[-1]), 3)
+        result.wall_step = int(series.step[-1])
     known_out = series.t_out[~np.isnan(series.t_out)]
     result.default_outdoor = float(np.median(known_out)) if len(known_out) else None
     out = result.default_outdoor
@@ -1137,7 +1271,8 @@ def _fit_and_validate(
                 continue
             trial = score(terms | {name})
             with_rmse, base_rmse = _rmse(trial[1]), _rmse(scores[1])
-            better = with_rmse is not None and (base_rmse is None or with_rmse < base_rmse)
+            share = WALLS_MAX_ERROR_SHARE if name == "walls" else 1.0
+            better = with_rmse is not None and (base_rmse is None or with_rmse < share * base_rmse)
             if name == "airco":
                 result.airco_rmse_3h = None if with_rmse is None else round(with_rmse, 3)
                 result.airco_base_rmse_3h = None if base_rmse is None else round(base_rmse, 3)
@@ -1162,7 +1297,7 @@ def _fit_and_validate(
             coefficients[name] = 0.0
     result.refined = "refine" in terms
     result.coefficients = {k: round(v, 6) for k, v in coefficients.items()}
-    if coefficients.get("a", 0.0) <= 0 or not _valve_heats(coefficients, out):
+    if not _valve_heats(coefficients, out):
         # Fitted, but it can't say how the valve heats the room (typically: only data
         # with the valve shut). Not something to predict or control with.
         result.status = "need_data"
