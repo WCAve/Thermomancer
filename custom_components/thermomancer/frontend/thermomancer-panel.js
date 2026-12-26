@@ -54,6 +54,8 @@ const COEFFICIENTS = {
   night_start: ["Night from", "local hour"],
   night_end: ["Night until", "local hour"],
   x: ["Water → radiator", "per hour, per °C the supply water is hotter than the radiator, at full valve"],
+  m: ["Walls → room", "per hour, per °C the walls and furniture are warmer than the room"],
+  q: ["Valve → room air", "°C per hour that reaches the air directly, at full valve"],
   k: ["Airco cooling", "°C per hour per kW of electrical power"],
 };
 
@@ -468,6 +470,7 @@ class ThermomancerPanel extends HTMLElement {
       ["Supply-pipe probe", SUPPLY_STATUS[m.probe_status] || esc(m.probe_status || "")],
       ["Inside doors", SUPPLY_STATUS[m.door_status] || esc(m.door_status || "")],
       ["Showers", SUPPLY_STATUS[m.shower_status] || esc(m.shower_status || "")],
+      ["Walls and furniture", SUPPLY_STATUS[m.walls_status] || esc(m.walls_status || "")],
       ["Data", `${fmt(m.learning_hours, 1)} h with a known valve (${fmt(m.seance_hours, 1)} h séance, ${fmt(m.control_hours, 1)} h heating control), ${fmt(m.total_hours, 0)} h recorded`],
       ...(room.readings?.airco !== undefined && room.readings?.airco !== null
         ? [["Air conditioner", `${AIRCO_STATUS[m.airco_status] || esc(m.airco_status)}${m.airco_rmse_3h != null ? ` <small>(3 h error ${fmt(m.airco_rmse_3h, 2)} with it, ${fmt(m.airco_base_rmse_3h, 2)} without)</small>` : ""}`]]
@@ -624,7 +627,9 @@ class ThermomancerPanel extends HTMLElement {
           ? [["Model correction", c.model_correction != null ? `${c.model_correction > 0 ? "+" : ""}${fmt(c.model_correction, 2, " °C/h")} <small>how far the model has been off over the last 2 hours; the planner adds it</small>` : "<small>not yet: needs an hour of replays</small>"]]
           : []),
         ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],
-        ["Valve opens at", c.dead_band_measured
+        ["Valve opens at", c.dead_band_set
+          ? `${fmt(c.dead_band, 0, "%")} <small>set in the room's settings</small>`
+          : c.dead_band_measured
           ? `${fmt(c.dead_band, 0, "%")} <small>measured: no heat up to there</small>`
           : `${fmt(c.dead_band, 0, "%")} <small>${c.opening_tested ? "standard: the opening test saw no rise" : "standard, until a séance measures it"}</small>`],
         ["Valve curve", `${c.use_model === false ? "standard (model not used for heating)" : `n = ${fmt(c.curve_n, 1, "")}`} <small>50% heat at ${fmt(c.dead_band + (100 - c.dead_band) * (1 - Math.pow(0.5, 1 / (c.curve_n || 6))), 0, "%")} open</small>`],

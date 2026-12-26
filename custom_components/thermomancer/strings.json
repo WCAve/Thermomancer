@@ -48,6 +48,7 @@
             "trv": "Radiator thermostat (TRV)",
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
+            "valve_dead_band": "Valve opens at (dead band)",
             "heat_sources": "Other heat sources (power sensors)",
             "airco": "Air conditioner",
             "airco_frequency": "Air conditioner compressor frequency",
@@ -71,6 +72,7 @@
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
+            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty to use what a séance's opening test measured, or 12% until then. Heating control and the model both use it.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
             "airco": "Optional. An air conditioner that heats or cools this room. Thermomancer only records it and learns its effect; it never switches it.",
             "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
@@ -96,6 +98,7 @@
             "trv": "Radiator thermostat (TRV)",
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
+            "valve_dead_band": "Valve opens at (dead band)",
             "heat_sources": "Other heat sources (power sensors)",
             "airco": "Air conditioner",
             "airco_frequency": "Air conditioner compressor frequency",
@@ -119,6 +122,7 @@
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
+            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty to use what a séance's opening test measured, or 12% until then. Heating control and the model both use it.",
             "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
             "airco": "Optional. An air conditioner that heats or cools this room. Thermomancer only records it and learns its effect; it never switches it.",
             "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",

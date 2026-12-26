@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from custom_components.thermomancer.model import fit_room
+from custom_components.thermomancer.model import ModelFit, fit_room
 from custom_components.thermomancer.shadow import ShadowScorer, ShadowStats, forecast
 
-from .test_model import simulate
+from .test_model import START, simulate
 
 
 def _feed(scorer: ShadowScorer, rows, fit, known_valve: bool = True) -> int:
@@ -92,6 +92,25 @@ def test_gate() -> None:
     assert not worse.passed
     sparse = ShadowStats(0.1, 0.2, 0.3, 0.8, 2, 2, 7.5, week)
     assert not sparse.passed
+
+
+def test_the_walls_follow_the_room_from_where_the_fit_left_them() -> None:
+    scorer = ShadowScorer()
+    step = int(START // 300)
+    fit = ModelFit(status="fitted", fitted_at=1.0, wall=18.0, wall_step=step - 1)
+
+    def run(steps: range, fit: ModelFit) -> None:
+        for i in steps:
+            for m in range(5):
+                ts = (step + i) * 300 + 60 * m
+                scorer.add_minute(ts, 21.0, 22.0, 5.0, 0.0, 0.0, False, fit)
+
+    run(range(4), fit)
+    assert scorer.wall is not None
+    assert 18.0 < scorer.wall < 18.1
+    # A newer fit knows better.
+    run(range(4, 6), ModelFit(status="fitted", fitted_at=2.0, wall=20.0, wall_step=step + 3))
+    assert 20.0 < scorer.wall < 20.1
 
 
 def test_a_steady_week_of_scores_reaches_the_gate() -> None:
