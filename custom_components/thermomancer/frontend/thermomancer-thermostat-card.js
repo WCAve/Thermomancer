@@ -374,6 +374,7 @@ class ThermomancerThermostatCard extends HTMLElement {
     if (a.blocked_reason && BLOCKED[a.blocked_reason]) note = BLOCKED[a.blocked_reason];
     else if (a.safety_rule === "airco_cooling") note = "Radiator shut while the airco cools";
     else if (a.safety_rule) note = `Safety: ${String(a.safety_rule).replace("_", " ")}`;
+    else if (a.measuring_dead_band) note = "Measuring the valve's dead band";
     else if (a.preheating) note = "Preheating for the schedule";
     $(".note").textContent = note;
   }

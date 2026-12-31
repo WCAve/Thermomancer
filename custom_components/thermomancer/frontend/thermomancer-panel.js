@@ -193,6 +193,7 @@ class ThermomancerPanel extends HTMLElement {
         this._load();
       }),
     );
+    root.getElementById("measure")?.addEventListener("click", () => this._measure(room));
     root.getElementById("export")?.addEventListener("click", () => this._export());
   }
 
@@ -310,6 +311,8 @@ class ThermomancerPanel extends HTMLElement {
         sensor_stale: `The room sensor hasn't reported for 3 hours (or is unavailable), so the valve holds a safe ${pct(w.valve)}.`,
       };
       body = `<p>${esc(rules[w.rule] || `Safety rule: ${w.rule}`)}</p>`;
+    } else if (w.by === "dead_band_test") {
+      body = `<p>Measuring from which opening the radiator gives heat. ${w.settling ? "The valve is shut until the radiator has cooled down." : `Now trying ${pct(w.valve)}; it opens a little further every 20 minutes until the radiator warms up.`}</p>`;
     } else if (w.by === "control" && w.pi) {
       const p = w.pi;
       const short = w.target - w.room;
@@ -335,11 +338,21 @@ class ThermomancerPanel extends HTMLElement {
     return `<section><h2>Controller</h2>
       ${table([
         ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],
-        ["Valve opens at", `${fmt(c.dead_band, 0, "%")} <small>${c.dead_band_set ? "set in the room's settings" : "standard; set it in the room's settings"}</small>`],
+        ["Valve opens at", `${fmt(c.dead_band, 0, "%")} <small>${c.dead_band_set ? "set in the room's settings" : "standard"}</small> <button id="measure">${c.measuring_dead_band ? "Stop measuring" : "Measure"}</button>`],
+        ["Valve limits", `${c.valve_min > 0 ? `at least ${fmt(c.valve_min, 0, "%")} when open` : "no minimum"}, ${c.valve_max < 100 ? `at most ${fmt(c.valve_max, 0, "%")}` : "no maximum"}`],
         ...(c.use_schedule
           ? [["Next change", ago(c.next_change)], ["Preheat", c.preheat_minutes ? duration(c.preheat_minutes) : "off"], ...sched]
           : [["Schedule", "off <small>holds what you set; switch on in the room's settings</small>"]]),
-      ])}</section>`;
+      ])}<span id="measure-result" class="issues"></span></section>`;
+  }
+
+  async _measure(room) {
+    try {
+      await this._hass.callService("button", "press", {}, { entity_id: room.entities.measure });
+      await this._load();
+    } catch (err) {
+      this.shadowRoot.getElementById("measure-result").textContent = err.message || String(err);
+    }
   }
 
   _health(room, hist) {

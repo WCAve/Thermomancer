@@ -50,7 +50,17 @@ To have the room warm *at* the scheduled time instead of starting then, set *Sta
 
 The PI controller asks for a share of full heat. It looks at how far the room is below its target, and at what the room has needed lately; that second part is what holds the temperature steady, and it survives restarts. Other heat sources take off 25% per kW, at most 30%, so an oven never blocks heating. While a safety rule holds the valve, the controller sits out, so the room doesn't overshoot after a window closes.
 
-A valve curve turns that share into an opening, because a radiator valve gives nothing at all up to some opening, the *dead band*, and most of its heat soon after. Half the heat takes only about 10 points more than the dead band, so control works in small steps where they matter. The dead band is 12% unless you set it with *Valve opens at (dead band)* in the room's settings. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.
+A valve curve turns that share into an opening, because a radiator valve gives nothing at all up to some opening, the *dead band*, and most of its heat soon after. Half the heat takes only about 10 points more than the dead band, so control works in small steps where they matter. The dead band is 12% unless you set it with *Valve opens at (dead band)* in the room's settings, or have it measured (see below). If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.
+
+### Measuring the dead band
+
+Press **Measure dead band** (a button on the room's device, and under *Controller* on the panel) to let Thermomancer find it. The valve stays shut until the radiator has cooled down (at most 90 minutes), then opens 4%, 6%, 8% ... up to 40%, 20 minutes each, until the TRV's own reading rises 1 °C. The step before that gave no heat: that is the dead band, and it is filled in as the room's setting. You get a notification with the result.
+
+It takes a few hours and the room cools meanwhile, so pick a moment when that's fine and the building's water is hot. It stops, and heating carries on as usual, when you change the thermostat or press the button again, when a safety rule takes over, when the room drops below *Never colder than*, or when Home Assistant restarts. A TRV that sits away from its radiator may never feel it get warm; then nothing changes. It only ever runs when you start it.
+
+### Limits on the valve
+
+*Smallest valve opening* and *Largest valve opening* in the room's settings limit how far heating opens the valve. The smallest applies whenever the valve opens at all; it still shuts fully when no heat is needed. The largest can keep a strong radiator quiet or stop it from overheating the room. Frost protection ignores it. By default there are no limits (0% and 100%).
 
 ### How Thermomancer holds a TRV
 
@@ -84,7 +94,7 @@ A watchdog checks every minute that each room's control step still completes; af
 
 Thermomancer raises an issue under **Settings → System → Repairs**, which clears by itself once the problem is gone, when:
 
-- a room can't reach its target: heating control has had the valve fully open for 3 hours and the room is still more than 0.3 °C below the target. The radiator can't deliver more (water not hot enough, a stuck valve, a radiator too small for the target). You also get a notification; Thermomancer keeps heating. Switch this warning off for a room with *Warn when the target can't be reached* in its settings;
+- a room can't reach its target: heating control has had the valve fully open (or at its *Largest valve opening*) for 3 hours and the room is still more than 0.3 °C below the target. The radiator can't deliver more (water not hot enough, a stuck valve, a radiator too small for the target). You also get a notification; Thermomancer keeps heating. Switch this warning off for a room with *Warn when the target can't be reached* in its settings;
 - a room temperature sensor hasn't reported for 3 hours, or is unavailable;
 - a TRV or its valve entity has been unavailable for 30 minutes;
 - valve changes haven't got through to the TRV for 5 minutes;

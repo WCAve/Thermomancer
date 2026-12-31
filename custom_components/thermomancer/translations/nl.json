@@ -45,6 +45,8 @@
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
             "valve_dead_band": "Klep geeft warmte vanaf (dode zone)",
+            "valve_min_opening": "Kleinste klepopening",
+            "valve_max_opening": "Grootste klepopening",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "airco": "Airco",
             "airco_frequency": "Compressorfrequentie van de airco",
@@ -66,7 +68,9 @@
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
-            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg voor de standaard 12%. Schiet een kamer door bij kleine openingen, verlaag het dan; blijft hij koud tot de klep ver open staat, verhoog het dan.",
+            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg voor de standaard 12%, of druk op de knop Dode zone meten van de kamer om hem te laten meten en invullen. Schiet een kamer door bij kleine openingen, verlaag het dan; blijft hij koud tot de klep ver open staat, verhoog het dan.",
+            "valve_min_opening": "Als de klep opengaat, dan minstens zo ver. Hij gaat nog steeds helemaal dicht als er geen warmte nodig is. 0 (standaard) betekent geen minimum.",
+            "valve_max_opening": "De verwarming zet de klep nooit verder open dan dit. De vorstbeveiliging zet hem nog wel helemaal open. 100 (standaard) betekent geen maximum.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Zolang ze aan staan verwarmt de radiator minder: 25% minder per kW, hooguit 30% minder.",
             "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. De radiator blijft dicht zolang de airco koelt. Thermomancer schakelt de airco zelf nooit.",
             "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
@@ -92,6 +96,8 @@
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
             "valve_dead_band": "Klep geeft warmte vanaf (dode zone)",
+            "valve_min_opening": "Kleinste klepopening",
+            "valve_max_opening": "Grootste klepopening",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "airco": "Airco",
             "airco_frequency": "Compressorfrequentie van de airco",
@@ -113,7 +119,9 @@
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
-            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg voor de standaard 12%. Schiet een kamer door bij kleine openingen, verlaag het dan; blijft hij koud tot de klep ver open staat, verhoog het dan.",
+            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg voor de standaard 12%, of druk op de knop Dode zone meten van de kamer om hem te laten meten en invullen. Schiet een kamer door bij kleine openingen, verlaag het dan; blijft hij koud tot de klep ver open staat, verhoog het dan.",
+            "valve_min_opening": "Als de klep opengaat, dan minstens zo ver. Hij gaat nog steeds helemaal dicht als er geen warmte nodig is. 0 (standaard) betekent geen minimum.",
+            "valve_max_opening": "De verwarming zet de klep nooit verder open dan dit. De vorstbeveiliging zet hem nog wel helemaal open. 100 (standaard) betekent geen maximum.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Zolang ze aan staan verwarmt de radiator minder: 25% minder per kW, hooguit 30% minder.",
             "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. De radiator blijft dicht zolang de airco koelt. Thermomancer schakelt de airco zelf nooit.",
             "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
@@ -132,7 +140,9 @@
       },
       "error": {
         "comfort_band": "'Nooit kouder dan' moet lager zijn dan 'Nooit warmer dan'.",
-        "preset_outside_band": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen."
+        "preset_outside_band": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen.",
+        "valve_limits": "De kleinste klepopening kan niet groter zijn dan de grootste.",
+        "valve_max_in_dead_band": "De grootste klepopening moet boven de dode zone liggen (12% als je die leeg liet), anders geeft de radiator nooit warmte."
       },
       "abort": {
         "reconfigure_successful": "Instellingen opgeslagen."
@@ -148,6 +158,11 @@
     "climate": {
       "thermostat": {
         "name": "Thermostaat"
+      }
+    },
+    "button": {
+      "measure_dead_band": {
+        "name": "Dode zone meten"
       }
     }
   },
@@ -169,6 +184,9 @@
     },
     "invalid_schedule": {
       "message": "Dit schema kan niet gebruikt worden: {error}."
+    },
+    "dead_band_not_now": {
+      "message": "De dode zone van {room} kan nu niet gemeten worden. Thermomancer moet de kamer verwarmen, zonder actieve veiligheidsregel en met de TRV online. Probeer het over een minuut opnieuw."
     }
   },
   "issues": {
@@ -234,7 +252,7 @@
     },
     "target_out_of_reach": {
       "title": "{room} haalt de doeltemperatuur niet",
-      "description": "Thermomancer heeft de klep van {room} al {hours} uur helemaal open, en de kamer is nog steeds {temperature} °C in plaats van {target} °C. De radiator kan niet meer leveren: het water van het gebouw is misschien niet warm genoeg, de klep zit misschien vast, of de radiator is te klein voor dit doel. Thermomancer blijft verwarmen. Deze melding verdwijnt vanzelf zodra de kamer op temperatuur is of het doel lager wordt gezet."
+      "description": "Thermomancer heeft de klep van {room} al {hours} uur zo ver open als hij mag, en de kamer is nog steeds {temperature} °C in plaats van {target} °C. De radiator kan niet meer leveren: het water van het gebouw is misschien niet warm genoeg, de klep zit misschien vast, of de radiator is te klein voor dit doel. Thermomancer blijft verwarmen. Deze melding verdwijnt vanzelf zodra de kamer op temperatuur is of het doel lager wordt gezet."
     }
   },
   "selector": {

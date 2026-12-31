@@ -19,6 +19,7 @@ from .room import Room
 ENTITY_KEYS = {
     "climate": ("climate", "thermostat"),
     "valve": ("sensor", "valve_position"),
+    "measure": ("button", "measure_dead_band"),
 }
 MAX_HOURS = 24 * 60
 MAX_EXPORT_HOURS = 24 * 31
@@ -94,6 +95,9 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "why": _why(room),
             "dead_band": room.dead_band,
             "dead_band_set": room.dead_band_setting is not None,
+            "measuring_dead_band": room.dead_band_test is not None,
+            "valve_min": room.valve_min,
+            "valve_max": room.valve_max,
             "preheat_minutes": int(room.preheat.total_seconds() // 60),
             "schedule": [e.as_dict() for e in room.schedule.entries] if room.use_schedule else [],
         },

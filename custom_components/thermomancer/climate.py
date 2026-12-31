@@ -161,6 +161,7 @@ class RoomThermostat(RoomEntity, ClimateEntity):
             "valve": room.last_written,
             "safety_rule": room.safety_rule,
             "preheating": room.preheating,
+            "measuring_dead_band": room.dead_band_test is not None,
             "override_until": room.override_until.isoformat() if room.override_until else None,
             "next_change": next_change.isoformat() if next_change else None,
             "use_schedule": room.use_schedule,
