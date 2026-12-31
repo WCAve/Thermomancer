@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a11] - 2026-12-31
+
+### Changed
+
+- **Measuring the dead band finds openings below 4% too.** It starts at 1% and goes up 1% at a
+  time to 6%, then 2% at a time. It used to start at 4%.
+- A rise of 0.5 °C on the TRV's sensor no longer gets missed when the room warms a little as well.
+
 ## [1.0.0a10] - 2026-12-31
 
 ### Changed
