@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a5] - 2026-12-31
+
+### Added
+
+- **Exercise the valve**: a valve that hasn't moved for 7 days goes fully open and shut once, in
+  the daytime, so it doesn't get stuck over the summer. A switch per room, on by default. Safety
+  rules go first.
+
 ## [1.0.0a4] - 2026-12-31
 
 ### Changed

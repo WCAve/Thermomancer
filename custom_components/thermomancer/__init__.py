@@ -138,6 +138,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
             room.override_target = room_saved.get("override_target")
         room.hold_target = room_saved.get("hold_target")
         room.hold_preset = room_saved.get("hold_preset")
+        if moved := dt_util.parse_datetime(room_saved.get("valve_moved_at") or ""):
+            room.valve_at = room_saved.get("valve_at")
+            room.valve_moved_at = moved
         data.rooms[subentry.subentry_id] = room
 
     # Still holding a TRV means Home Assistant stopped without letting go of it (the
@@ -286,6 +289,8 @@ def _state(data: ThermomancerData) -> dict:
             "override_until": room.override_until.isoformat() if room.override_until else None,
             "hold_target": room.hold_target,
             "hold_preset": room.hold_preset,
+            "valve_at": room.valve_at,
+            "valve_moved_at": room.valve_moved_at.isoformat(),
         }
         for room_id, room in data.rooms.items()
     }

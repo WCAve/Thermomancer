@@ -312,6 +312,8 @@ class ThermomancerPanel extends HTMLElement {
         sensor_stale: `The room sensor hasn't reported for 3 hours (or is unavailable), so the valve holds a safe ${pct(w.valve)}.`,
       };
       body = `<p>${esc(rules[w.rule] || `Safety rule: ${w.rule}`)}</p>`;
+    } else if (w.by === "exercise") {
+      body = "<p>Exercising the valve: it hadn't moved for a week, so it goes fully open and shut once to keep it from getting stuck. Heating carries on in a few minutes.</p>";
     } else if (w.by === "dead_band_test") {
       body = `<p>Measuring from which opening the radiator gives heat. ${w.settling ? "The valve is shut until the radiator has cooled down." : `Now trying ${pct(w.valve)}; it opens a little further every ${w.step_minutes} minutes until the radiator warms up.`}</p>`;
     } else if (w.by === "control" && w.pi) {

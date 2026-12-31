@@ -161,6 +161,9 @@
       },
       "learn_only": {
         "name": "Alleen meten"
+      },
+      "exercise_valve": {
+        "name": "Klep in beweging houden"
       }
     }
   },

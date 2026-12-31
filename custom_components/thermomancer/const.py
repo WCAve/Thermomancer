@@ -49,6 +49,7 @@ CONF_DEAD_BAND_STEP: Final = "dead_band_step_minutes"
 CONF_VALVE_MAX: Final = "valve_max_opening"
 # On by default. Off: no Repairs issue or notification when the room can't reach its
 # target; heating is the same.
+CONF_EXERCISE_VALVE: Final = "exercise_valve"
 CONF_WARN_UNREACHABLE: Final = "warn_unreachable"
 CONF_WINDOW_DETECTION: Final = "window_detection"
 CONF_COMFORT_TEMPERATURE: Final = "comfort_temperature"
