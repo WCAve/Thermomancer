@@ -29,6 +29,7 @@ from .const import (
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
     CONF_COMFORT_TEMPERATURE,
+    CONF_DEAD_BAND_STEP,
     CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
     CONF_HUMIDITY_SENSOR,
@@ -40,6 +41,7 @@ from .const import (
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_DEAD_BAND,
+    CONF_VALVE_IDLE,
     CONF_VALVE_MAX,
     CONF_VALVE_MIN,
     CONF_VALVE_OPENING,
@@ -50,8 +52,10 @@ from .const import (
     DEFAULT_COMFORT_MAX,
     DEFAULT_COMFORT_MIN,
     DEFAULT_COMFORT_TEMPERATURE,
+    DEFAULT_DEAD_BAND_STEP,
     DEFAULT_ECO_TEMPERATURE,
     DEFAULT_PREHEAT,
+    DEFAULT_VALVE_IDLE,
     DEFAULT_VALVE_MAX,
     DEFAULT_VALVE_MIN,
     DOMAIN,
@@ -204,6 +208,8 @@ class Room:
         dead = cfg.get(CONF_VALVE_DEAD_BAND)
         self.dead_band_setting: float | None = float(dead) if dead is not None else None
         self.valve_min = float(cfg.get(CONF_VALVE_MIN, DEFAULT_VALVE_MIN))
+        self.valve_idle = float(cfg.get(CONF_VALVE_IDLE, DEFAULT_VALVE_IDLE))
+        self.dead_band_step = int(cfg.get(CONF_DEAD_BAND_STEP, DEFAULT_DEAD_BAND_STEP))
         self.valve_max = float(cfg.get(CONF_VALVE_MAX, DEFAULT_VALVE_MAX))
         self.warn_unreachable = bool(cfg.get(CONF_WARN_UNREACHABLE, True))
         self.presets = {
@@ -439,7 +445,8 @@ class Room:
     def valve_for(self, heat: float) -> float:
         """The opening (percent) for this share of full heat, on the room's curve and limits."""
         valve = valve_for_heat(heat, self.dead_band)
-        return min(self.valve_max, max(self.valve_min, valve)) if valve > 0 else 0.0
+        smallest = max(self.valve_idle, self.valve_min) if valve > 0 else self.valve_idle
+        return min(self.valve_max, max(smallest, valve))
 
     # ----------------------------------------------------------------- readings
 
@@ -884,12 +891,14 @@ class Room:
                 translation_key="dead_band_not_now",
                 translation_placeholders={"room": self.name},
             )
-        self.dead_band_test = DeadBandTest(last=int(min(LAST, self.valve_max)))
+        self.dead_band_test = DeadBandTest(
+            last=int(min(LAST, self.valve_max)), hold=timedelta(minutes=self.dead_band_step)
+        )
         self.notify(
             "Measuring from which opening the radiator gives heat. The valve stays shut until "
             "the radiator has cooled down (at most 90 minutes) and then opens a little further "
-            "every 20 minutes. That takes a few hours, and the room cools meanwhile. Changing "
-            "the thermostat or pressing the button again stops it.",
+            f"every {self.dead_band_step} minutes. That takes a few hours, and the room "
+            "cools meanwhile. Changing the thermostat or pressing the button again stops it.",
             topic="dead_band",
         )
         if not self._busy.locked():
@@ -906,7 +915,12 @@ class Room:
         else:
             valve = test.step(now, r.t_room, r.t_radiator, self._last_written)
             if not test.finished:
-                self.why = {"by": "dead_band_test", "settling": test.settling, "valve": valve}
+                self.why = {
+                    "by": "dead_band_test",
+                    "settling": test.settling,
+                    "valve": valve,
+                    "step_minutes": self.dead_band_step,
+                }
                 self._full_since = None
                 self._act_now = True  # heating decides afresh afterwards
                 await self._write_valve(valve, now)

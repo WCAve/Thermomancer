@@ -90,7 +90,9 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         room = self.room
         if not room.control_active:
             return HVACAction.OFF
-        return HVACAction.HEATING if room.last_written else HVACAction.IDLE
+        # An opening the valve always keeps isn't heating.
+        heating = (room.last_written or 0) > room.valve_idle
+        return HVACAction.HEATING if heating else HVACAction.IDLE
 
     def _room_temperature(self) -> float | None:
         # Show the sensor as it is now, so the card has a room temperature right after a

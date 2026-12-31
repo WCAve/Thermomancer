@@ -96,6 +96,7 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "dead_band": room.dead_band,
             "dead_band_set": room.dead_band_setting is not None,
             "measuring_dead_band": room.dead_band_test is not None,
+            "valve_idle": room.valve_idle,
             "valve_min": room.valve_min,
             "valve_max": room.valve_max,
             "preheat_minutes": int(room.preheat.total_seconds() // 60),

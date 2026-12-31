@@ -54,13 +54,19 @@ A valve curve turns that share into an opening, because a radiator valve gives n
 
 ### Measuring the dead band
 
-Press **Measure dead band** (a button on the room's device, and under *Controller* on the panel) to let Thermomancer find it. The valve stays shut until the radiator has cooled down (at most 90 minutes), then opens 4%, 6%, 8% ... up to 40%, 20 minutes each, until the TRV's own reading rises 1 °C. The step before that gave no heat: that is the dead band, and it is filled in as the room's setting. You get a notification with the result.
+Press **Measure dead band** (a button on the room's device, and under *Controller* on the panel) to let Thermomancer find it. The valve stays shut until the radiator has cooled down (at most 90 minutes), then opens 4%, 6%, 8% ... up to 40%, until the TRV's own reading rises 1 °C. The step before that gave no heat: that is the dead band, and it is filled in as the room's setting. You get a notification with the result. It waits 20 minutes at each opening; change that with *Dead band measurement: wait per step* in the room's settings. A slow radiator needs longer: with too short a wait the valve has already opened further by the time the warmth shows, and the result comes out too high.
 
 It takes a few hours and the room cools meanwhile, so pick a moment when that's fine and the building's water is hot. It stops, and heating carries on as usual, when you change the thermostat or press the button again, when a safety rule takes over, when the room drops below *Never colder than*, or when Home Assistant restarts. A TRV that sits away from its radiator may never feel it get warm; then nothing changes. It only ever runs when you start it.
 
 ### Limits on the valve
 
-*Smallest valve opening* and *Largest valve opening* in the room's settings limit how far heating opens the valve. The smallest applies whenever the valve opens at all; it still shuts fully when no heat is needed. The largest can keep a strong radiator quiet or stop it from overheating the room. Frost protection ignores it. By default there are no limits (0% and 100%).
+Three settings per room say how far the valve may open:
+
+- *Smallest valve opening while heating*: when the room needs heat, the valve opens at least this far.
+- *Valve opening without heating*: the valve stays at least this far open, also when the room is warm enough. Above the dead band the radiator then keeps giving some heat, so the room can get warmer than its target.
+- *Largest valve opening*: heating never opens the valve further.
+
+An open window, a cooling air conditioner, a room above 27 °C and the dead band measurement still shut the valve fully, and so does frost protection of the TRV when Thermomancer lets go of it. The largest opening can keep a strong radiator quiet or stop it from overheating the room. A room below 12 °C still opens it fully. By default there are no limits (0%, 0% and 100%).
 
 ### How Thermomancer holds a TRV
 

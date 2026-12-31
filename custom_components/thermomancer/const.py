@@ -39,8 +39,13 @@ CONF_PREHEAT: Final = "preheat_minutes"
 # Percent open below which the valve gives no heat. Empty: the standard one.
 CONF_VALVE_DEAD_BAND: Final = "valve_dead_band"
 # How far heating may open the valve (percent): at least this whenever it opens at all, and
-# never more than this. Shut is always allowed, and frost protection ignores the maximum.
+# never more than this. Frost protection ignores the maximum.
 CONF_VALVE_MIN: Final = "valve_min_opening"
+# The opening the valve keeps when no heat is asked. Safety rules and the dead band test
+# still shut it.
+CONF_VALVE_IDLE: Final = "valve_idle_opening"
+# How long the dead band test waits at each opening before it opens the valve further.
+CONF_DEAD_BAND_STEP: Final = "dead_band_step_minutes"
 CONF_VALVE_MAX: Final = "valve_max_opening"
 # On by default. Off: no Repairs issue or notification when the room can't reach its
 # target; heating is the same.
@@ -57,6 +62,8 @@ DEFAULT_ECO_TEMPERATURE: Final = 18.0
 CONTROL_EVERY_MINUTES: Final = 5
 DEFAULT_PREHEAT: Final = 0
 DEFAULT_VALVE_MIN: Final = 0
+DEFAULT_VALVE_IDLE: Final = 0
+DEFAULT_DEAD_BAND_STEP: Final = 20
 DEFAULT_VALVE_MAX: Final = 100
 
 # Absolute safety limits, never configurable past these.

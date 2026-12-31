@@ -23,6 +23,7 @@ from .const import (
     CONF_COMFORT_MAX,
     CONF_COMFORT_MIN,
     CONF_COMFORT_TEMPERATURE,
+    CONF_DEAD_BAND_STEP,
     CONF_ECO_TEMPERATURE,
     CONF_HEAT_SOURCES,
     CONF_HUMIDITY_SENSOR,
@@ -37,6 +38,7 @@ from .const import (
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_DEAD_BAND,
+    CONF_VALVE_IDLE,
     CONF_VALVE_MAX,
     CONF_VALVE_MIN,
     CONF_VALVE_OPENING,
@@ -46,9 +48,11 @@ from .const import (
     DEFAULT_COMFORT_MAX,
     DEFAULT_COMFORT_MIN,
     DEFAULT_COMFORT_TEMPERATURE,
+    DEFAULT_DEAD_BAND_STEP,
     DEFAULT_ECO_TEMPERATURE,
     DEFAULT_KEEP_DAYS,
     DEFAULT_PREHEAT,
+    DEFAULT_VALVE_IDLE,
     DEFAULT_VALVE_MAX,
     DEFAULT_VALVE_MIN,
     DOMAIN,
@@ -125,6 +129,28 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
                 selector.NumberSelectorConfig(
                     min=0,
                     max=40,
+                    step=1,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_DEAD_BAND_STEP, default=d.get(CONF_DEAD_BAND_STEP, DEFAULT_DEAD_BAND_STEP)
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=5,
+                    max=120,
+                    step=5,
+                    unit_of_measurement="min",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_VALVE_IDLE, default=d.get(CONF_VALVE_IDLE, DEFAULT_VALVE_IDLE)
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=50,
                     step=1,
                     unit_of_measurement="%",
                     mode=selector.NumberSelectorMode.BOX,
@@ -229,6 +255,8 @@ def _validate_room(data: dict[str, Any]) -> dict[str, str]:
     dead_band = data.get(CONF_VALVE_DEAD_BAND)
     if data.get(CONF_VALVE_MIN, DEFAULT_VALVE_MIN) > largest:
         errors[CONF_VALVE_MIN] = "valve_limits"
+    elif data.get(CONF_VALVE_IDLE, DEFAULT_VALVE_IDLE) > largest:
+        errors[CONF_VALVE_IDLE] = "valve_limits"
     elif largest <= (DEFAULT_DEAD_BAND if dead_band is None else dead_band):
         errors[CONF_VALVE_MAX] = "valve_max_in_dead_band"
     return errors
