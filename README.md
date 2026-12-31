@@ -94,7 +94,7 @@ To have the room warm *at* that time, set *Preheat time for the schedule* to the
 
 ## Settings
 
-The settings are entities on the room's device page, under **Configuration**. A change applies right away, and you can also use them on dashboards and in automations. Settings that contradict each other are refused with a message.
+The settings are entities on the room's device page, under **Configuration**. A change applies right away, and you can also use them on dashboards and in automations. Temperatures that contradict each other are refused with a message; valve openings are yours to set as you like.
 
 | Setting | What it does | Default |
 |---|---|---|
@@ -113,6 +113,8 @@ The settings are entities on the room's device page, under **Configuration**. A 
 | Exercise the valve | Move a valve that sat still for 7 days | on |
 | Warn when the target can't be reached | Tell you when the radiator can't keep up | on |
 | Only record | Leave the TRV to its own thermostat and only record | off |
+
+If the valve openings conflict, *Largest valve opening* wins. With that at or below the dead band, the radiator gives no heat, except for frost protection.
 
 With *Valve opening without heating* above the dead band, the radiator always gives some heat, so the room can get warmer than its target.
 

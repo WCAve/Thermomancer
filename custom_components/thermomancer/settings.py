@@ -50,10 +50,10 @@ NUMBERS: dict[str, NumberSetting] = {
     CONF_ECO_TEMPERATURE: NumberSetting(18, FROST_PROTECTION, HARD_MAX_TEMPERATURE, 0.5, "°C"),
     CONF_COMFORT_MIN: NumberSetting(17, FROST_PROTECTION, 22, 0.5, "°C"),
     CONF_COMFORT_MAX: NumberSetting(24, 18, HARD_MAX_TEMPERATURE, 0.5, "°C"),
-    CONF_VALVE_DEAD_BAND: NumberSetting(DEFAULT_DEAD_BAND, 0, 40, 1, "%", "mdi:valve"),
+    CONF_VALVE_DEAD_BAND: NumberSetting(DEFAULT_DEAD_BAND, 0, 100, 1, "%", "mdi:valve"),
     CONF_VALVE_IDLE: NumberSetting(0, 0, 100, 1, "%", "mdi:valve"),
     CONF_VALVE_MIN: NumberSetting(0, 0, 100, 1, "%", "mdi:valve"),
-    CONF_VALVE_MAX: NumberSetting(100, 10, 100, 1, "%", "mdi:valve-open"),
+    CONF_VALVE_MAX: NumberSetting(100, 0, 100, 1, "%", "mdi:valve-open"),
     CONF_DEAD_BAND_STEP: NumberSetting(20, 5, 120, 5, "min", "mdi:timer-outline"),
     CONF_PREHEAT: NumberSetting(0, 0, 360, 15, "min", "mdi:clock-start"),
 }
@@ -91,7 +91,11 @@ def structure(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def problems(data: Mapping[str, Any]) -> set[str]:
-    """What is wrong with these settings together, as translation keys."""
+    """What is wrong with these settings together, as translation keys.
+
+    Only temperatures: the user may set any valve opening, also one that gives no heat. If
+    the openings conflict, the largest wins (see Room.valve_for).
+    """
     found = set()
     low, high = number(data, CONF_COMFORT_MIN), number(data, CONF_COMFORT_MAX)
     if low >= high:
@@ -100,9 +104,4 @@ def problems(data: Mapping[str, Any]) -> set[str]:
         low <= number(data, key) <= high for key in (CONF_COMFORT_TEMPERATURE, CONF_ECO_TEMPERATURE)
     ):
         found.add("preset_outside_band")
-    largest = number(data, CONF_VALVE_MAX)
-    if max(number(data, CONF_VALVE_MIN), number(data, CONF_VALVE_IDLE)) > largest:
-        found.add("valve_limits")
-    if largest <= number(data, CONF_VALVE_DEAD_BAND):
-        found.add("valve_max_in_dead_band")
     return found

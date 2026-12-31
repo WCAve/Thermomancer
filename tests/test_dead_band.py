@@ -47,6 +47,10 @@ def test_it_stays_below_the_largest_opening() -> None:
     assert test.result is None
 
 
+def test_no_room_to_measure_in() -> None:
+    assert _run(1, last=0).result is None
+
+
 def test_a_valve_that_does_not_move_yet_is_waited_for() -> None:
     """Writes that don't get through for hours mustn't count as openings without heat."""
     assert _run(10, stuck=5 * 60).result == 10

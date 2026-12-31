@@ -93,15 +93,14 @@ async def test_the_limits_apply_to_the_thermostat(hass: HomeAssistant, freezer) 
 async def test_settings_that_contradict_each_other_are_refused(hass: HomeAssistant) -> None:
     entry, room_id, _ = await setup(hass, learn_only=False)
     for name, value, error in (
-        ("largest_valve_opening", 12, "valve_max_in_dead_band"),
         ("never_colder_than", 19, "preset_outside_band"),
         ("comfort_temperature", 26, "preset_outside_band"),
     ):
         with pytest.raises(ServiceValidationError) as err:
             await _number(hass, name, value)
         assert err.value.translation_key == error
-    assert entry.subentries[room_id].data.get("valve_max_opening") is None
-    assert entry.runtime_data.rooms[room_id].valve_max == 100
+    assert "comfort_temperature" not in entry.subentries[room_id].data
+    assert entry.runtime_data.rooms[room_id].presets["comfort"] == 21
 
 
 async def test_the_schedule_switch(hass: HomeAssistant, freezer) -> None:
@@ -156,7 +155,21 @@ def test_what_goes_together() -> None:
     assert problems({}) == set()
     assert problems({"valve_dead_band": None}) == set()
     assert problems({"comfort_min": 22, "comfort_max": 22}) == {"comfort_band"}
-    assert problems({"valve_min_opening": 50, "valve_max_opening": 40}) == {"valve_limits"}
-    assert problems({"valve_idle_opening": 50, "valve_max_opening": 40}) == {"valve_limits"}
-    assert problems({"valve_max_opening": 12}) == {"valve_max_in_dead_band"}
-    assert problems({"valve_max_opening": 12, "valve_dead_band": 5}) == set()
+    assert problems({"valve_max_opening": 0, "valve_min_opening": 50}) == set()
+
+
+async def test_the_valve_can_be_kept_within_the_dead_band(hass: HomeAssistant, freezer) -> None:
+    entry, room_id, home = await setup(hass, learn_only=False, valve_dead_band=20)
+    room = entry.runtime_data.rooms[room_id]
+    await _set_target(hass, 24.0)
+    await tick(hass, freezer)
+    await _number(hass, "largest_valve_opening", 20)
+    assert home.valve() == 20
+    await _number(hass, "smallest_valve_opening_while_heating", 50)
+    assert home.valve() == 20  # the largest wins
+    await _number(hass, "largest_valve_opening", 0)
+    assert home.valve() == 0
+    assert (room.valve_for(0), room.valve_for(100)) == (0, 0)
+    hass.states.async_set("sensor.room_temp", "11.0")
+    await tick(hass, freezer)
+    assert home.valve() == 100  # frost protection still works

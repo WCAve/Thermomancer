@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a8] - 2026-12-31
+
+### Changed
+
+- **Valve settings are no longer refused.** *Largest valve opening* can be at or below the dead
+  band (the radiator then gives no heat), and below the smallest openings (the largest wins).
+- *Dead band* and *Largest valve opening* now go from 0% to 100%.
+
 ## [1.0.0a7] - 2026-12-31
 
 ### Fixed

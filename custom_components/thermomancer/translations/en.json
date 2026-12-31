@@ -194,12 +194,6 @@
     },
     "preset_outside_band": {
       "message": "Comfort and eco temperatures must lie between the two limits."
-    },
-    "valve_limits": {
-      "message": "The smallest openings can't be larger than the largest."
-    },
-    "valve_max_in_dead_band": {
-      "message": "The largest valve opening must be above the dead band, or the radiator never gives heat."
     }
   },
   "issues": {
