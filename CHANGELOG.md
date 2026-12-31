@@ -6,7 +6,9 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-31
+## [1.0.0a1] - 2026-12-31
+
+An alpha of 1.0.0, to try out before the real release.
 
 Thermomancer is now a plain multi-room thermostat. Everything that learned is gone; the PI
 controller that already did nearly all the heating stays exactly as it was.
