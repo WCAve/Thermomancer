@@ -29,9 +29,20 @@ Up to version 0.16, Thermomancer also learned a model of each room and could pla
 > [!IMPORTANT]
 > Thermomancer never controls other thermostat integrations. Disable Versatile Thermostat, Better Thermostat or similar for a room before adding it, or they will fight over the valve (Thermomancer then stops after three corrections).
 
+## Settings
+
+A room's settings are entities, under *Configuration* on its device page (Settings → Devices & services → Thermomancer → the room's device). You can also put them on a dashboard or change them from an automation; a change applies right away.
+
+- **Temperatures:** *Comfort temperature*, *Eco temperature*, *Never colder than* and *Never warmer than*.
+- **Valve:** *Dead band*, *Valve opening without heating*, *Smallest valve opening while heating*, *Largest valve opening*, and *Dead band measurement wait per step*.
+- **Schedule:** *Follow a schedule* and *Preheat time for the schedule*.
+- **Other:** *Detect open windows*, *Warn when the target can't be reached* and *Only record*.
+
+Settings that contradict each other, such as a comfort temperature above *Never warmer than*, are refused with a message. The room's form (⋮ → Reconfigure) is only for its name and devices. A new room starts heating with the standard settings; switch on *Only record* if it shouldn't.
+
 ## Heating
 
-Every room gets a thermostat (`climate.<room>`) with three presets: comfort and eco (set per room) and away (the room's *Never colder than*). A temperature or preset you set holds, day and night, until you change it. If you want a weekly schedule, switch on *Follow a schedule* in the room's settings (off by default). The room then follows comfort from 07:00 and eco from 23:00 until you set your own, and a temperature set by hand lasts until the schedule's next change. To set the schedule, call `thermomancer.set_schedule` (only for a room that follows one), for example:
+Every room gets a thermostat (`climate.<room>`) with three presets: comfort and eco (set per room) and away (the room's *Never colder than*). A temperature or preset you set holds, day and night, until you change it. If you want a weekly schedule, switch on *Follow a schedule* (off by default). The room then follows comfort from 07:00 and eco from 23:00 until you set your own, and a temperature set by hand lasts until the schedule's next change. To set the schedule, call `thermomancer.set_schedule` (only for a room that follows one), for example:
 
 ```yaml
 action: thermomancer.set_schedule
@@ -44,17 +55,17 @@ data:
     - {time: "22:30", preset: eco}
 ```
 
-To have the room warm *at* the scheduled time instead of starting then, set *Start heating early for the schedule* to the number of minutes the room needs. It is 0 (off) by default, and only brings warmer temperatures forward, never colder ones. The thermostat keeps showing the schedule's own target meanwhile.
+To have the room warm *at* the scheduled time instead of starting then, set *Preheat time for the schedule* to the number of minutes the room needs. It is 0 (off) by default, and only brings warmer temperatures forward, never colder ones. The thermostat keeps showing the schedule's own target meanwhile.
 
 ### The controller
 
 The PI controller asks for a share of full heat. It looks at how far the room is below its target, and at what the room has needed lately; that second part is what holds the temperature steady, and it survives restarts. Other heat sources take off 25% per kW, at most 30%, so an oven never blocks heating. While a safety rule holds the valve, the controller sits out, so the room doesn't overshoot after a window closes.
 
-A valve curve turns that share into an opening, because a radiator valve gives nothing at all up to some opening, the *dead band*, and most of its heat soon after. Half the heat takes only about 10 points more than the dead band, so control works in small steps where they matter. The dead band is 12% unless you set it with *Valve opens at (dead band)* in the room's settings, or have it measured (see below). If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.
+A valve curve turns that share into an opening, because a radiator valve gives nothing at all up to some opening, the *dead band*, and most of its heat soon after. Half the heat takes only about 10 points more than the dead band, so control works in small steps where they matter. The dead band is 12% unless you change *Dead band*, or have it measured (see below). If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.
 
 ### Measuring the dead band
 
-Press **Measure dead band** (a button on the room's device, and under *Controller* on the panel) to let Thermomancer find it. The valve stays shut until the radiator has cooled down (at most 90 minutes), then opens 4%, 6%, 8% ... up to 40%, until the TRV's own reading rises 1 °C. The step before that gave no heat: that is the dead band, and it is filled in as the room's setting. You get a notification with the result. It waits 20 minutes at each opening; change that with *Dead band measurement: wait per step* in the room's settings. A slow radiator needs longer: with too short a wait the valve has already opened further by the time the warmth shows, and the result comes out too high.
+Press **Measure dead band** (a button on the room's device page) to let Thermomancer find it. The valve stays shut until the radiator has cooled down (at most 90 minutes), then opens 4%, 6%, 8% ... up to 40%, until the TRV's own reading rises 1 °C. The step before that gave no heat: that is the dead band, and it is filled in as the room's setting. You get a notification with the result. It waits 20 minutes at each opening; change that with *Dead band measurement wait per step*. A slow radiator needs longer: with too short a wait the valve has already opened further by the time the warmth shows, and the result comes out too high.
 
 It takes a few hours and the room cools meanwhile, so pick a moment when that's fine and the building's water is hot. It stops, and heating carries on as usual, when you change the thermostat or press the button again, when a safety rule takes over, when the room drops below *Never colder than*, or when Home Assistant restarts. A TRV that sits away from its radiator may never feel it get warm; then nothing changes. It only ever runs when you start it.
 
@@ -82,11 +93,11 @@ A valve change that doesn't get through (a Zigbee timeout, a TRV that's asleep) 
 
 ### Only record
 
-To leave a room's TRV to its own thermostat, switch on *Only record* in the room's settings (Settings → Devices & services → Thermomancer → the room → Reconfigure). Thermomancer then gives the TRV its own settings back (as they were before Thermomancer first took it over) and keeps recording, but moves nothing; the thermostat shows why (`blocked_reason: learn_only`). Heat, Off and the target you set are remembered for when you switch it off again.
+To leave a room's TRV to its own thermostat, switch on *Only record*. Thermomancer then gives the TRV its own settings back (as they were before Thermomancer first took it over) and keeps recording, but moves nothing; the thermostat shows why (`blocked_reason: learn_only`). Heat, Off and the target you set are remembered for when you switch it off again.
 
 ### Heat, Off and the safety rules
 
-**Heat** holds the temperature you set (or follows the schedule, if the room has one). **Off** doesn't switch anything off: it holds the room at its *Never colder than* temperature, and Heat goes back to the temperature you set (with a schedule: to the schedule, or to a temperature you set by hand that is still running). Thermomancer never sends "off" to a TRV, anywhere: Sonoff TRVZBs ignore valve positions after that and may start heating on their own. Where it would have to, it turns the TRV down to its lowest setpoint instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, an air conditioner that is cooling keeps it shut, and a room sensor that stops reporting holds the valve at 30% of full heat (about 17% open on the standard curve). A sensor counts as stopped when it goes unavailable or hasn't reported for 3 hours; after one hour without a report while the TRV's own reading has moved 1 °C or more, control already keeps the valve at no more than 30% of full heat and waits for a fresh reading. A sensor that is silent in a steady room (the TRV's reading steady too) is left alone. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off in the room's settings, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Detection pauses while an air conditioner in the room heats or cools or a shower runs, for 15 minutes after either, and for 15 minutes after an inside door opens, because each of those drops the room just as fast. Inside doors (*Inside door sensors* in the room's settings) never stop heating. A shower is recognised from a bathroom's humidity sensor: a sudden rise of at least 8% within 5 minutes, to 12% above the hour before. Any outside change to the valve, the opening degree or the TRV's setpoint, or switching the TRV off, is put right and you're told; after three within an hour, control stops and leaves the radiator in frost protection until you press Heat or Off.
+**Heat** holds the temperature you set (or follows the schedule, if the room has one). **Off** doesn't switch anything off: it holds the room at its *Never colder than* temperature, and Heat goes back to the temperature you set (with a schedule: to the schedule, or to a temperature you set by hand that is still running). Thermomancer never sends "off" to a TRV, anywhere: Sonoff TRVZBs ignore valve positions after that and may start heating on their own. Where it would have to, it turns the TRV down to its lowest setpoint instead. Safety rules always win: frost protection (even with a window open), a hard maximum of 27 °C, an open window closes the valve, an air conditioner that is cooling keeps it shut, and a room sensor that stops reporting holds the valve at 30% of full heat (about 17% open on the standard curve). A sensor counts as stopped when it goes unavailable or hasn't reported for 3 hours; after one hour without a report while the TRV's own reading has moved 1 °C or more, control already keeps the valve at no more than 30% of full heat and waits for a fresh reading. A sensor that is silent in a steady room (the TRV's reading steady too) is left alone. A window counts as open when a window sensor says so, or, unless you switch *Detect open windows* off, when the room drops 0.5 °C within 6 minutes; that lasts until the temperature rises 0.2 °C again, and at most 45 minutes. Detection pauses while an air conditioner in the room heats or cools or a shower runs, for 15 minutes after either, and for 15 minutes after an inside door opens, because each of those drops the room just as fast. Inside doors (*Inside door sensors* in the room's settings) never stop heating. A shower is recognised from a bathroom's humidity sensor: a sudden rise of at least 8% within 5 minutes, to 12% above the hour before. Any outside change to the valve, the opening degree or the TRV's setpoint, or switching the TRV off, is put right and you're told; after three within an hour, control stops and leaves the radiator in frost protection until you press Heat or Off.
 
 The radiator also stays shut while the room's air conditioner is cooling, whatever the target, so the two never work against each other. That goes for *Never colder than* too: an air conditioner set colder than that wins until it stops. Frost protection still applies.
 
@@ -100,7 +111,7 @@ A watchdog checks every minute that each room's control step still completes; af
 
 Thermomancer raises an issue under **Settings → System → Repairs**, which clears by itself once the problem is gone, when:
 
-- a room can't reach its target: heating control has had the valve fully open (or at its *Largest valve opening*) for 3 hours and the room is still more than 0.3 °C below the target. The radiator can't deliver more (water not hot enough, a stuck valve, a radiator too small for the target). You also get a notification; Thermomancer keeps heating. Switch this warning off for a room with *Warn when the target can't be reached* in its settings;
+- a room can't reach its target: heating control has had the valve fully open (or at its *Largest valve opening*) for 3 hours and the room is still more than 0.3 °C below the target. The radiator can't deliver more (water not hot enough, a stuck valve, a radiator too small for the target). You also get a notification; Thermomancer keeps heating. Switch this warning off for a room with *Warn when the target can't be reached*;
 - a room temperature sensor hasn't reported for 3 hours, or is unavailable;
 - a TRV or its valve entity has been unavailable for 30 minutes;
 - valve changes haven't got through to the TRV for 5 minutes;
@@ -122,7 +133,7 @@ Once merged, a year of three rooms takes a few tens of megabytes.
 
 Both ship with the integration; there is nothing to add under dashboard resources.
 
-- **Thermomancer** in the sidebar shows every room: what it's doing now, **why the valve is where it is** (a safety rule, or the PI controller's own sum: how far below target, what it built up over time, how much it holds back for other heat, the heat it asks for, and the opening that gives that), 6 hours to 30 days of telemetry, a timeline of when it heated, the controller's settings, data health, and CSV/JSON export of the raw rows.
+- **Thermomancer** in the sidebar shows every room: what it's doing now, **why the valve is where it is** (a safety rule, or the PI controller's own sum: how far below target, what it built up over time, how much it holds back for other heat, the heat it asks for, and the opening that gives that), 6 hours to 30 days of telemetry, a timeline of when it heated, data health, and CSV/JSON export of the raw rows.
 - **Thermomancer card** in the dashboard card picker shows a room's last 24 hours, and opens the panel when clicked:
 
 ```yaml

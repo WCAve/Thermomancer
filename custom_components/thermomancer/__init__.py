@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -45,17 +46,24 @@ from .const import (
 from .controller import Schedule, ScheduleEntry
 from .frontend import async_remove_frontend, async_setup_frontend
 from .room import Room
+from .settings import NUMBERS, SETTINGS, structure
 from .store import ObservationStore, Sample
 from .websocket_api import async_register as async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.BUTTON, Platform.CLIMATE, Platform.SENSOR]
+PLATFORMS = [
+    Platform.BUTTON,
+    Platform.CLIMATE,
+    Platform.NUMBER,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 STATE_VERSION = 1
 # The entities a room has, by the end of their unique id; any other is from before 1.0.
-ENTITY_KEYS = ("_thermostat", "_valve_position", "_measure_dead_band")
-# The most the room form takes for the dead band.
-MAX_DEAD_BAND = 40
+ENTITY_KEYS = tuple(
+    f"_{key}" for key in ("thermostat", "valve_position", "measure_dead_band", *SETTINGS)
+)
 
 
 @dataclass
@@ -67,6 +75,7 @@ class ThermomancerData:
     state_store: Store | None = None
     pending: list[Sample] = field(default_factory=list)
     tick: Callable[[datetime], Awaitable[None]] | None = None
+    structure: Any = None  # what the rooms were set up from (see _structure)
     prune: Callable[..., Awaitable[None]] | None = None
 
 
@@ -95,6 +104,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     saved = await state_store.async_load() or {}
     _remove_old_entities(hass, entry)
     _keep_measured_dead_bands(hass, entry, saved)
+
+    data.structure = _structure(entry)
 
     outdoor = entry.data.get(CONF_OUTDOOR_SENSOR)
 
@@ -215,7 +226,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     entry.async_on_unload(
         hass.async_add_shutdown_job(HassJob(_shutdown, f"{DOMAIN} shutdown hand-back"))
     )
-    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    entry.async_on_unload(entry.add_update_listener(_async_updated))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -253,7 +264,7 @@ def _keep_measured_dead_bands(
             or subentry.data.get(CONF_VALVE_DEAD_BAND) is not None
         ):
             continue
-        value = min(MAX_DEAD_BAND, max(0, round(measured)))
+        value = min(int(NUMBERS[CONF_VALVE_DEAD_BAND].high), max(0, round(measured)))
         hass.config_entries.async_update_subentry(
             entry, subentry, data={**subentry.data, CONF_VALVE_DEAD_BAND: value}
         )
@@ -280,9 +291,20 @@ def _state(data: ThermomancerData) -> dict:
     }
 
 
-async def _async_reload(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> None:
-    """Reload when rooms or options change."""
-    await hass.config_entries.async_reload(entry.entry_id)
+def _structure(entry: ThermomancerConfigEntry) -> Any:
+    """Everything in the entry except the settings a running room can apply itself."""
+    rooms = {k: (sub.title, structure(sub.data)) for k, sub in entry.subentries.items()}
+    return dict(entry.data), rooms
+
+
+async def _async_updated(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> None:
+    """A room or option changed: apply settings directly, reload for anything else."""
+    data = entry.runtime_data
+    if _structure(entry) != data.structure:
+        await hass.config_entries.async_reload(entry.entry_id)
+        return
+    for room_id, room in data.rooms.items():
+        room.apply_settings(entry.subentries[room_id].data)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry) -> bool:

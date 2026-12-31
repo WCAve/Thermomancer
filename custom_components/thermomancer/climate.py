@@ -72,12 +72,17 @@ class RoomThermostat(RoomEntity, ClimateEntity):
         super().__init__(room, "thermostat")
         self._attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
         self._attr_preset_modes = list(PRESETS)
-        self._attr_min_temp = room.comfort_min
-        self._attr_max_temp = room.comfort_max
         if _NATIVE:
             self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
         else:
             self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+
+    @callback
+    def async_write_ha_state(self) -> None:
+        """Take the room's limits along: they are settings that can change any time."""
+        self._attr_min_temp = self.room.comfort_min
+        self._attr_max_temp = self.room.comfort_max
+        super().async_write_ha_state()
 
     @property
     def hvac_mode(self) -> HVACMode:

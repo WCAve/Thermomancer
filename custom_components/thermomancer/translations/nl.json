@@ -37,120 +37,64 @@
       "step": {
         "user": {
           "title": "Kamer",
-          "description": "Thermomancer legt deze kamer elke minuut vast en verwarmt hem op basis van de kamersensor, tenzij je Alleen meten kiest.",
+          "description": "Kies de sensoren en de radiatorklep van de kamer. Alles wat je afstelt (temperaturen, klepopeningen, schema) staat als entiteiten op de apparaatpagina van de kamer.",
           "data": {
             "name": "Naam",
             "temperature_sensor": "Temperatuursensor van de kamer",
             "trv": "Radiatorthermostaat (TRV)",
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
-            "valve_dead_band": "Klep geeft warmte vanaf (dode zone)",
-            "dead_band_step_minutes": "Dode zone meten: wachttijd per stap",
-            "valve_idle_opening": "Klepopening zonder verwarmen",
-            "valve_min_opening": "Kleinste klepopening bij verwarmen",
-            "valve_max_opening": "Grootste klepopening",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "airco": "Airco",
             "airco_frequency": "Compressorfrequentie van de airco",
             "airco_power": "Vermogen van de airco",
             "airco_defrost": "Ontdooisensor van de airco",
             "window_sensors": "Raam- en deursensoren",
-            "window_detection": "Open raam herkennen aan temperatuurdaling",
-            "comfort_min": "Nooit kouder dan",
-            "comfort_max": "Nooit warmer dan",
-            "comfort_temperature": "Comforttemperatuur",
-            "eco_temperature": "Ecotemperatuur",
-            "use_schedule": "Een schema volgen",
-            "preheat_minutes": "Eerder beginnen met verwarmen voor het schema",
-            "warn_unreachable": "Waarschuwen als het doel niet gehaald wordt",
-            "learn_only": "Alleen meten",
             "inside_doors": "Sensoren binnendeuren",
             "humidity_sensor": "Vochtigheidssensor (voor douchen)"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
-            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg voor de standaard 12%, of druk op de knop Dode zone meten van de kamer om hem te laten meten en invullen. Schiet een kamer door bij kleine openingen, verlaag het dan; blijft hij koud tot de klep ver open staat, verhoog het dan.",
-            "dead_band_step_minutes": "Hoe lang 'Dode zone meten' bij elke opening wacht voordat de klep verder opengaat. Langer geeft een trage radiator de tijd om warm te worden, maar een meting duurt tot 19 stappen. Te kort, en de uitkomst valt te hoog uit. Standaard 20 minuten.",
-            "valve_idle_opening": "De klep blijft minstens zo ver open, ook als de kamer warm genoeg is. Boven de dode zone blijft de radiator dan wat warmte geven, dus de kamer kan warmer worden dan het doel. Hij gaat nog wel dicht bij een open raam, een koelende airco, een kamer boven 27 °C en het meten van de dode zone. Bij 0 (standaard) mag hij dicht.",
-            "valve_min_opening": "Als de kamer warmte nodig heeft, gaat de klep minstens zo ver open. 0 (standaard) betekent geen minimum.",
-            "valve_max_opening": "De verwarming zet de klep nooit verder open dan dit. De vorstbeveiliging zet hem nog wel helemaal open. 100 (standaard) betekent geen maximum.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Zolang ze aan staan verwarmt de radiator minder: 25% minder per kW, hooguit 30% minder.",
             "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. De radiator blijft dicht zolang de airco koelt. Thermomancer schakelt de airco zelf nooit.",
             "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
             "airco_power": "Elektrisch vermogen van de airco. Wordt vastgelegd, en laat zonder compressorfrequentie zien of hij draait.",
             "airco_defrost": "Aan zolang het toestel ontdooit. Wordt vastgelegd bij de kamer.",
-            "eco_temperature": "De Eco-voorinstelling, en met een schema wanneer dat eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
-            "use_schedule": "Uit (standaard): de thermostaat houdt de temperatuur die je instelt vast, dag en nacht, tot je hem verandert. Aan: hij volgt het weekschema van de kamer (in te stellen met de actie thermomancer.set_schedule; comfort vanaf 07:00 en eco vanaf 23:00 zolang je er geen instelt), en een temperatuur die je instelt geldt tot de volgende wissel in het schema.",
-            "preheat_minutes": "Hoeveel minuten voordat het schema naar een warmere temperatuur gaat de kamer daarvoor begint te verwarmen. 0 (standaard) begint op de ingestelde tijd. Werkt alleen met Een schema volgen.",
-            "warn_unreachable": "Aan (standaard): je krijgt een melding en een reparatie-item als de klep 3 uur helemaal open staat en de kamer nog steeds meer dan 0,3 °C onder het doel zit. Uit: geen waarschuwing voor deze kamer. De verwarming werkt in beide gevallen hetzelfde. Handig voor een kamer waarvan de radiator het ingestelde doel vaak niet haalt.",
-            "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
-            "learn_only": "Thermomancer meet deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
             "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; tot 15 minuten nadat er een opengaat, telt een plotselinge temperatuurdaling niet als open raam.",
             "humidity_sensor": "In een badkamer: een plotselinge stijging van de luchtvochtigheid betekent dat er gedoucht wordt. De temperatuurdaling daarna telt niet als open raam."
           }
         },
         "reconfigure": {
           "title": "Kamer wijzigen",
-          "description": "Thermomancer legt deze kamer elke minuut vast en verwarmt hem op basis van de kamersensor, tenzij je Alleen meten kiest.",
+          "description": "Kies de sensoren en de radiatorklep van de kamer. Alles wat je afstelt (temperaturen, klepopeningen, schema) staat als entiteiten op de apparaatpagina van de kamer.",
           "data": {
             "name": "Naam",
             "temperature_sensor": "Temperatuursensor van de kamer",
             "trv": "Radiatorthermostaat (TRV)",
             "valve_opening": "Klepopening (opening degree)",
             "valve_closing": "Klepsluiting (closing degree)",
-            "valve_dead_band": "Klep geeft warmte vanaf (dode zone)",
-            "dead_band_step_minutes": "Dode zone meten: wachttijd per stap",
-            "valve_idle_opening": "Klepopening zonder verwarmen",
-            "valve_min_opening": "Kleinste klepopening bij verwarmen",
-            "valve_max_opening": "Grootste klepopening",
             "heat_sources": "Andere warmtebronnen (vermogenssensoren)",
             "airco": "Airco",
             "airco_frequency": "Compressorfrequentie van de airco",
             "airco_power": "Vermogen van de airco",
             "airco_defrost": "Ontdooisensor van de airco",
             "window_sensors": "Raam- en deursensoren",
-            "window_detection": "Open raam herkennen aan temperatuurdaling",
-            "comfort_min": "Nooit kouder dan",
-            "comfort_max": "Nooit warmer dan",
-            "comfort_temperature": "Comforttemperatuur",
-            "eco_temperature": "Ecotemperatuur",
-            "use_schedule": "Een schema volgen",
-            "preheat_minutes": "Eerder beginnen met verwarmen voor het schema",
-            "warn_unreachable": "Waarschuwen als het doel niet gehaald wordt",
-            "learn_only": "Alleen meten",
             "inside_doors": "Sensoren binnendeuren",
             "humidity_sensor": "Vochtigheidssensor (voor douchen)"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
-            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg voor de standaard 12%, of druk op de knop Dode zone meten van de kamer om hem te laten meten en invullen. Schiet een kamer door bij kleine openingen, verlaag het dan; blijft hij koud tot de klep ver open staat, verhoog het dan.",
-            "dead_band_step_minutes": "Hoe lang 'Dode zone meten' bij elke opening wacht voordat de klep verder opengaat. Langer geeft een trage radiator de tijd om warm te worden, maar een meting duurt tot 19 stappen. Te kort, en de uitkomst valt te hoog uit. Standaard 20 minuten.",
-            "valve_idle_opening": "De klep blijft minstens zo ver open, ook als de kamer warm genoeg is. Boven de dode zone blijft de radiator dan wat warmte geven, dus de kamer kan warmer worden dan het doel. Hij gaat nog wel dicht bij een open raam, een koelende airco, een kamer boven 27 °C en het meten van de dode zone. Bij 0 (standaard) mag hij dicht.",
-            "valve_min_opening": "Als de kamer warmte nodig heeft, gaat de klep minstens zo ver open. 0 (standaard) betekent geen minimum.",
-            "valve_max_opening": "De verwarming zet de klep nooit verder open dan dit. De vorstbeveiliging zet hem nog wel helemaal open. 100 (standaard) betekent geen maximum.",
             "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Zolang ze aan staan verwarmt de radiator minder: 25% minder per kW, hooguit 30% minder.",
             "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. De radiator blijft dicht zolang de airco koelt. Thermomancer schakelt de airco zelf nooit.",
             "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
             "airco_power": "Elektrisch vermogen van de airco. Wordt vastgelegd, en laat zonder compressorfrequentie zien of hij draait.",
             "airco_defrost": "Aan zolang het toestel ontdooit. Wordt vastgelegd bij de kamer.",
-            "eco_temperature": "De Eco-voorinstelling, en met een schema wanneer dat eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
-            "use_schedule": "Uit (standaard): de thermostaat houdt de temperatuur die je instelt vast, dag en nacht, tot je hem verandert. Aan: hij volgt het weekschema van de kamer (in te stellen met de actie thermomancer.set_schedule; comfort vanaf 07:00 en eco vanaf 23:00 zolang je er geen instelt), en een temperatuur die je instelt geldt tot de volgende wissel in het schema.",
-            "preheat_minutes": "Hoeveel minuten voordat het schema naar een warmere temperatuur gaat de kamer daarvoor begint te verwarmen. 0 (standaard) begint op de ingestelde tijd. Werkt alleen met Een schema volgen.",
-            "warn_unreachable": "Aan (standaard): je krijgt een melding en een reparatie-item als de klep 3 uur helemaal open staat en de kamer nog steeds meer dan 0,3 °C onder het doel zit. Uit: geen waarschuwing voor deze kamer. De verwarming werkt in beide gevallen hetzelfde. Handig voor een kamer waarvan de radiator het ingestelde doel vaak niet haalt.",
-            "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
-            "learn_only": "Thermomancer meet deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
             "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; tot 15 minuten nadat er een opengaat, telt een plotselinge temperatuurdaling niet als open raam.",
             "humidity_sensor": "In een badkamer: een plotselinge stijging van de luchtvochtigheid betekent dat er gedoucht wordt. De temperatuurdaling daarna telt niet als open raam."
           }
         }
-      },
-      "error": {
-        "comfort_band": "'Nooit kouder dan' moet lager zijn dan 'Nooit warmer dan'.",
-        "preset_outside_band": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen.",
-        "valve_limits": "De kleinste openingen kunnen niet groter zijn dan de grootste.",
-        "valve_max_in_dead_band": "De grootste klepopening moet boven de dode zone liggen (12% als je die leeg liet), anders geeft de radiator nooit warmte."
       },
       "abort": {
         "reconfigure_successful": "Instellingen opgeslagen."
@@ -172,6 +116,52 @@
       "measure_dead_band": {
         "name": "Dode zone meten"
       }
+    },
+    "number": {
+      "comfort_temperature": {
+        "name": "Comforttemperatuur"
+      },
+      "eco_temperature": {
+        "name": "Ecotemperatuur"
+      },
+      "comfort_min": {
+        "name": "Nooit kouder dan"
+      },
+      "comfort_max": {
+        "name": "Nooit warmer dan"
+      },
+      "valve_dead_band": {
+        "name": "Dode zone"
+      },
+      "valve_idle_opening": {
+        "name": "Klepopening zonder verwarmen"
+      },
+      "valve_min_opening": {
+        "name": "Kleinste klepopening bij verwarmen"
+      },
+      "valve_max_opening": {
+        "name": "Grootste klepopening"
+      },
+      "dead_band_step_minutes": {
+        "name": "Wachttijd per stap bij meten dode zone"
+      },
+      "preheat_minutes": {
+        "name": "Voorverwarmtijd voor het schema"
+      }
+    },
+    "switch": {
+      "use_schedule": {
+        "name": "Een schema volgen"
+      },
+      "window_detection": {
+        "name": "Open ramen herkennen"
+      },
+      "warn_unreachable": {
+        "name": "Waarschuwen als het doel niet gehaald wordt"
+      },
+      "learn_only": {
+        "name": "Alleen meten"
+      }
     }
   },
   "services": {
@@ -188,13 +178,25 @@
   },
   "exceptions": {
     "schedule_disabled": {
-      "message": "{room} volgt geen schema. Zet eerst 'Een schema volgen' aan in de instellingen van de kamer."
+      "message": "{room} volgt geen schema. Zet eerst de schakelaar 'Een schema volgen' van de kamer aan."
     },
     "invalid_schedule": {
       "message": "Dit schema kan niet gebruikt worden: {error}."
     },
     "dead_band_not_now": {
       "message": "De dode zone van {room} kan nu niet gemeten worden. Thermomancer moet de kamer verwarmen, zonder actieve veiligheidsregel en met de TRV online. Probeer het over een minuut opnieuw."
+    },
+    "comfort_band": {
+      "message": "'Nooit kouder dan' moet lager zijn dan 'Nooit warmer dan'."
+    },
+    "preset_outside_band": {
+      "message": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen."
+    },
+    "valve_limits": {
+      "message": "De kleinste openingen kunnen niet groter zijn dan de grootste."
+    },
+    "valve_max_in_dead_band": {
+      "message": "De grootste klepopening moet boven de dode zone liggen, anders geeft de radiator nooit warmte."
     }
   },
   "issues": {

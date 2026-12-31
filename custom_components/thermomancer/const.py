@@ -54,17 +54,8 @@ CONF_WINDOW_DETECTION: Final = "window_detection"
 CONF_COMFORT_TEMPERATURE: Final = "comfort_temperature"
 CONF_ECO_TEMPERATURE: Final = "eco_temperature"
 
-DEFAULT_COMFORT_MIN: Final = 17.0
-DEFAULT_COMFORT_MAX: Final = 24.0
-DEFAULT_COMFORT_TEMPERATURE: Final = 21.0
-DEFAULT_ECO_TEMPERATURE: Final = 18.0
 # Run the controller every this many minutes.
 CONTROL_EVERY_MINUTES: Final = 5
-DEFAULT_PREHEAT: Final = 0
-DEFAULT_VALVE_MIN: Final = 0
-DEFAULT_VALVE_IDLE: Final = 0
-DEFAULT_DEAD_BAND_STEP: Final = 20
-DEFAULT_VALVE_MAX: Final = 100
 
 # Absolute safety limits, never configurable past these.
 FROST_PROTECTION: Final = 12.0

@@ -8,7 +8,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
-from custom_components.thermomancer.config_flow import _validate_room
 from custom_components.thermomancer.dead_band import DeadBandTest
 
 from .test_control import CLIMATE, _set_target
@@ -218,18 +217,3 @@ async def test_the_smallest_openings_go_together(hass: HomeAssistant) -> None:
     )
     room = entry.runtime_data.rooms[room_id]
     assert (room.valve_for(0), room.valve_for(1), room.valve_for(100)) == (25, 25, 100)
-
-
-def test_the_form_refuses_limits_that_make_no_sense() -> None:
-    ok = {"comfort_min": 17, "comfort_max": 24}
-    assert _validate_room(ok) == {}
-    assert _validate_room(ok | {"valve_min_opening": 50, "valve_max_opening": 40}) == {
-        "valve_min_opening": "valve_limits"
-    }
-    assert _validate_room(ok | {"valve_idle_opening": 50, "valve_max_opening": 40}) == {
-        "valve_idle_opening": "valve_limits"
-    }
-    too_low = {"valve_max_opening": "valve_max_in_dead_band"}
-    assert _validate_room(ok | {"valve_max_opening": 12}) == too_low
-    assert _validate_room(ok | {"valve_max_opening": 20, "valve_dead_band": 20}) == too_low
-    assert _validate_room(ok | {"valve_max_opening": 12, "valve_dead_band": 5}) == {}

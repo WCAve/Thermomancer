@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -14,6 +15,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.thermomancer.const import DOMAIN, NAME, SUBENTRY_ROOM
+from custom_components.thermomancer.settings import SETTINGS
 
 ROOM_DATA = {
     "name": "Woonkamer",
@@ -73,8 +75,9 @@ class FakeHome:
             entity_id = data["entity_id"]
             if isinstance(entity_id, list):
                 entity_id = entity_id[0]
-            if original is not None and entity_id not in FAKE_ENTITIES:
-                # Thermomancer's own thermostat: let Home Assistant's climate component handle it.
+            ours = er.async_get(self.hass).async_get(entity_id)
+            if original is not None and ours is not None and ours.platform == DOMAIN:
+                # Thermomancer's own entity: let Home Assistant's own component handle it.
                 validated = original.schema(data) if original.schema else data
                 real = ServiceCall(self.hass, domain, service, validated, call.context)
                 return await original.job.target(real)
@@ -224,14 +227,14 @@ async def test_removing_thermomancer_deletes_its_data(
     assert not (tmp_path / ".storage" / f"thermomancer.{entry.entry_id}.state").exists()
 
 
-async def test_a_room_has_few_entities(hass: HomeAssistant) -> None:
+async def test_the_entities_of_a_room(hass: HomeAssistant) -> None:
     entry, _, _ = await setup(hass)
     ours = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    assert {e.entity_id for e in ours} == {
-        "button.woonkamer_measure_dead_band",
-        "climate.woonkamer",
-        "sensor.woonkamer_valve_position",
-    }
+    main = {e.entity_id for e in ours if e.entity_category is None}
+    assert main == {"climate.woonkamer", "sensor.woonkamer_valve_position"}
+    settings = {e.entity_id for e in ours if e.entity_category is EntityCategory.CONFIG}
+    assert "button.woonkamer_measure_dead_band" in settings
+    assert len(settings) == 1 + len(SETTINGS)
     assert set(hass.services.async_services_for_domain(DOMAIN)) == {"set_schedule"}
 
 
@@ -361,7 +364,8 @@ async def test_upgrading_from_0_16(hass: HomeAssistant, hass_storage, freezer) -
     assert room.dead_band == 20
     ours = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     assert {e.unique_id for e in ours} == {
-        f"{room_id}_{key}" for key in ("thermostat", "valve_position", "measure_dead_band")
+        f"{room_id}_{key}"
+        for key in ("thermostat", "valve_position", "measure_dead_band", *SETTINGS)
     }
 
     # Emptying the setting goes back to the standard one, also after a restart.

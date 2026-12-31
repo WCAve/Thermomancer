@@ -37,120 +37,64 @@
       "step": {
         "user": {
           "title": "Room",
-          "description": "Thermomancer records this room every minute and heats it from the room sensor, unless you choose Only record.",
+          "description": "Pick the room's sensors and radiator valve. Everything you tune (temperatures, valve openings, schedule) is on the room's device page, as entities.",
           "data": {
             "name": "Name",
             "temperature_sensor": "Room temperature sensor",
             "trv": "Radiator thermostat (TRV)",
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
-            "valve_dead_band": "Valve opens at (dead band)",
-            "dead_band_step_minutes": "Dead band measurement: wait per step",
-            "valve_idle_opening": "Valve opening without heating",
-            "valve_min_opening": "Smallest valve opening while heating",
-            "valve_max_opening": "Largest valve opening",
             "heat_sources": "Other heat sources (power sensors)",
             "airco": "Air conditioner",
             "airco_frequency": "Air conditioner compressor frequency",
             "airco_power": "Air conditioner power",
             "airco_defrost": "Air conditioner defrost sensor",
             "window_sensors": "Window and door sensors",
-            "window_detection": "Detect open windows from a temperature drop",
-            "comfort_min": "Never colder than",
-            "comfort_max": "Never warmer than",
-            "comfort_temperature": "Comfort temperature",
-            "eco_temperature": "Eco temperature",
-            "use_schedule": "Follow a schedule",
-            "preheat_minutes": "Start heating early for the schedule",
-            "warn_unreachable": "Warn when the target can't be reached",
-            "learn_only": "Only record",
             "inside_doors": "Inside door sensors",
             "humidity_sensor": "Humidity sensor (for showers)"
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
-            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty for the standard 12%, or press the room's Measure dead band button to have it measured and filled in. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.",
-            "dead_band_step_minutes": "How long 'Measure dead band' waits at each opening before it opens the valve further. Longer gives a slow radiator time to get warm, but a measurement takes up to 19 steps. Too short, and the result comes out too high. 20 minutes is the default.",
-            "valve_idle_opening": "The valve stays at least this far open, also when the room is warm enough. Above the dead band the radiator then keeps giving some heat, so the room can get warmer than its target. It still shuts for an open window, a cooling air conditioner, a room above 27 °C and the dead band measurement. 0 (the default) lets it shut.",
-            "valve_min_opening": "When the room needs heat, the valve opens at least this far. 0 (the default) means no minimum.",
-            "valve_max_opening": "Heating never opens the valve further than this. Frost protection still opens it fully. 100 (the default) means no maximum.",
             "heat_sources": "Devices that warm the room, such as a PC. Heating eases off while they run: 25% less heat per kW, at most 30% less.",
             "airco": "Optional. An air conditioner that heats or cools this room. The radiator stays shut while it cools. Thermomancer never switches the air conditioner itself.",
             "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
             "airco_power": "Electrical power of the air conditioner. Recorded, and used to tell whether it runs when there is no compressor frequency.",
             "airco_defrost": "On while the unit defrosts. Recorded with the room.",
-            "eco_temperature": "The Eco preset, and with a schedule whenever it says eco. 'Away' uses 'Never colder than'.",
-            "use_schedule": "Off (the default): the thermostat holds the temperature you set, day and night, until you change it. On: it follows the room's weekly schedule (set with the thermomancer.set_schedule action; comfort from 07:00 and eco from 23:00 until you set one), and a temperature you set lasts until the schedule's next change.",
-            "preheat_minutes": "How many minutes before the schedule goes to a warmer temperature the room starts heating for it. 0 (the default) starts at the scheduled time. Only used with Follow a schedule.",
-            "warn_unreachable": "On (the default): you get a notification and a Repairs issue when the valve has been fully open for 3 hours and the room is still more than 0.3 °C below its target. Off: no warning for this room. Heating works the same either way. Useful for a room whose radiator often can't reach the target you set.",
-            "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
-            "learn_only": "Thermomancer records this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
             "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; for 15 minutes after one opens, a sudden drop in temperature isn't taken for an open window.",
             "humidity_sensor": "In a bathroom: a sudden rise in humidity means a shower is running. The drop in temperature after it isn't taken for an open window."
           }
         },
         "reconfigure": {
           "title": "Change room",
-          "description": "Thermomancer records this room every minute and heats it from the room sensor, unless you choose Only record.",
+          "description": "Pick the room's sensors and radiator valve. Everything you tune (temperatures, valve openings, schedule) is on the room's device page, as entities.",
           "data": {
             "name": "Name",
             "temperature_sensor": "Room temperature sensor",
             "trv": "Radiator thermostat (TRV)",
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
-            "valve_dead_band": "Valve opens at (dead band)",
-            "dead_band_step_minutes": "Dead band measurement: wait per step",
-            "valve_idle_opening": "Valve opening without heating",
-            "valve_min_opening": "Smallest valve opening while heating",
-            "valve_max_opening": "Largest valve opening",
             "heat_sources": "Other heat sources (power sensors)",
             "airco": "Air conditioner",
             "airco_frequency": "Air conditioner compressor frequency",
             "airco_power": "Air conditioner power",
             "airco_defrost": "Air conditioner defrost sensor",
             "window_sensors": "Window and door sensors",
-            "window_detection": "Detect open windows from a temperature drop",
-            "comfort_min": "Never colder than",
-            "comfort_max": "Never warmer than",
-            "comfort_temperature": "Comfort temperature",
-            "eco_temperature": "Eco temperature",
-            "use_schedule": "Follow a schedule",
-            "preheat_minutes": "Start heating early for the schedule",
-            "warn_unreachable": "Warn when the target can't be reached",
-            "learn_only": "Only record",
             "inside_doors": "Inside door sensors",
             "humidity_sensor": "Humidity sensor (for showers)"
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
-            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty for the standard 12%, or press the room's Measure dead band button to have it measured and filled in. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.",
-            "dead_band_step_minutes": "How long 'Measure dead band' waits at each opening before it opens the valve further. Longer gives a slow radiator time to get warm, but a measurement takes up to 19 steps. Too short, and the result comes out too high. 20 minutes is the default.",
-            "valve_idle_opening": "The valve stays at least this far open, also when the room is warm enough. Above the dead band the radiator then keeps giving some heat, so the room can get warmer than its target. It still shuts for an open window, a cooling air conditioner, a room above 27 °C and the dead band measurement. 0 (the default) lets it shut.",
-            "valve_min_opening": "When the room needs heat, the valve opens at least this far. 0 (the default) means no minimum.",
-            "valve_max_opening": "Heating never opens the valve further than this. Frost protection still opens it fully. 100 (the default) means no maximum.",
             "heat_sources": "Devices that warm the room, such as a PC. Heating eases off while they run: 25% less heat per kW, at most 30% less.",
             "airco": "Optional. An air conditioner that heats or cools this room. The radiator stays shut while it cools. Thermomancer never switches the air conditioner itself.",
             "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
             "airco_power": "Electrical power of the air conditioner. Recorded, and used to tell whether it runs when there is no compressor frequency.",
             "airco_defrost": "On while the unit defrosts. Recorded with the room.",
-            "eco_temperature": "The Eco preset, and with a schedule whenever it says eco. 'Away' uses 'Never colder than'.",
-            "use_schedule": "Off (the default): the thermostat holds the temperature you set, day and night, until you change it. On: it follows the room's weekly schedule (set with the thermomancer.set_schedule action; comfort from 07:00 and eco from 23:00 until you set one), and a temperature you set lasts until the schedule's next change.",
-            "preheat_minutes": "How many minutes before the schedule goes to a warmer temperature the room starts heating for it. 0 (the default) starts at the scheduled time. Only used with Follow a schedule.",
-            "warn_unreachable": "On (the default): you get a notification and a Repairs issue when the valve has been fully open for 3 hours and the room is still more than 0.3 °C below its target. Off: no warning for this room. Heating works the same either way. Useful for a room whose radiator often can't reach the target you set.",
-            "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
-            "learn_only": "Thermomancer records this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
             "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; for 15 minutes after one opens, a sudden drop in temperature isn't taken for an open window.",
             "humidity_sensor": "In a bathroom: a sudden rise in humidity means a shower is running. The drop in temperature after it isn't taken for an open window."
           }
         }
-      },
-      "error": {
-        "comfort_band": "'Never colder than' must be lower than 'Never warmer than'.",
-        "preset_outside_band": "Comfort and eco temperatures must lie between the two limits.",
-        "valve_limits": "The smallest openings can't be larger than the largest.",
-        "valve_max_in_dead_band": "The largest valve opening must be above the dead band (12% if you left that empty), or the radiator never gives heat."
       },
       "abort": {
         "reconfigure_successful": "Settings saved."
@@ -172,6 +116,52 @@
       "measure_dead_band": {
         "name": "Measure dead band"
       }
+    },
+    "number": {
+      "comfort_temperature": {
+        "name": "Comfort temperature"
+      },
+      "eco_temperature": {
+        "name": "Eco temperature"
+      },
+      "comfort_min": {
+        "name": "Never colder than"
+      },
+      "comfort_max": {
+        "name": "Never warmer than"
+      },
+      "valve_dead_band": {
+        "name": "Dead band"
+      },
+      "valve_idle_opening": {
+        "name": "Valve opening without heating"
+      },
+      "valve_min_opening": {
+        "name": "Smallest valve opening while heating"
+      },
+      "valve_max_opening": {
+        "name": "Largest valve opening"
+      },
+      "dead_band_step_minutes": {
+        "name": "Dead band measurement wait per step"
+      },
+      "preheat_minutes": {
+        "name": "Preheat time for the schedule"
+      }
+    },
+    "switch": {
+      "use_schedule": {
+        "name": "Follow a schedule"
+      },
+      "window_detection": {
+        "name": "Detect open windows"
+      },
+      "warn_unreachable": {
+        "name": "Warn when the target can't be reached"
+      },
+      "learn_only": {
+        "name": "Only record"
+      }
     }
   },
   "services": {
@@ -188,13 +178,25 @@
   },
   "exceptions": {
     "schedule_disabled": {
-      "message": "{room} doesn't follow a schedule. Switch on 'Follow a schedule' in the room's settings first."
+      "message": "{room} doesn't follow a schedule. Switch on its 'Follow a schedule' switch first."
     },
     "invalid_schedule": {
       "message": "That schedule can't be used: {error}."
     },
     "dead_band_not_now": {
       "message": "Can't measure {room}'s dead band now. Thermomancer must be heating the room, with no safety rule active and the TRV online. Try again in a minute."
+    },
+    "comfort_band": {
+      "message": "'Never colder than' must be lower than 'Never warmer than'."
+    },
+    "preset_outside_band": {
+      "message": "Comfort and eco temperatures must lie between the two limits."
+    },
+    "valve_limits": {
+      "message": "The smallest openings can't be larger than the largest."
+    },
+    "valve_max_in_dead_band": {
+      "message": "The largest valve opening must be above the dead band, or the radiator never gives heat."
     }
   },
   "issues": {
