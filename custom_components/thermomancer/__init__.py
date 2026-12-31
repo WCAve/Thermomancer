@@ -14,6 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +48,7 @@ from .controller import Schedule, ScheduleEntry
 from .frontend import async_remove_frontend, async_setup_frontend
 from .room import Room
 from .settings import NUMBERS, SETTINGS, structure
-from .store import ObservationStore, Sample
+from .store import ObservationStore, Row, Sample
 from .websocket_api import async_register as async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -113,10 +114,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
     def save_state() -> None:
         state_store.async_delay_save(lambda: _state(data), 1)
 
+    async def _recorded(room_id: str, since: float) -> list[Row]:
+        try:
+            return await hass.async_add_executor_job(db.fetch, room_id, since)
+        except sqlite3.Error as err:
+            _LOGGER.warning("Couldn't read the recordings (%s)", err)
+            return []
+
     for subentry in entry.subentries.values():
         if subentry.subentry_type != SUBENTRY_ROOM:
             continue
         room = Room(hass, subentry, outdoor, data.pending.append, save_state)
+        room.recorded = partial(_recorded, subentry.subentry_id)
         room_saved = saved.get(subentry.subentry_id, {})
         room.held_by = room_saved.get("held_by")
         room.trv_own = room_saved.get("trv_own")

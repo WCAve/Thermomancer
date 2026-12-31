@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a10] - 2026-12-31
+
+### Changed
+
+- **Measuring the dead band starts sooner when the radiator is already cold.** The time the
+  valve was shut before you pressed the button now counts as cooling down, also across a
+  restart of Home Assistant.
+
 ## [1.0.0a9] - 2026-12-31
 
 ### Changed

@@ -13,6 +13,7 @@ show just after the next one began. Heat takes 10-30 minutes to reach the sensor
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -29,6 +30,8 @@ RISE = 0.5  # °C above the lowest reading since the steps began, also relative 
 # A rise this soon after a step is from the step before: the TRV reports right after a valve
 # change, and new heat takes minutes to reach it.
 TOO_SOON = timedelta(seconds=90)
+# Recorded minutes further apart than this don't show that the valve stayed shut in between.
+MAX_GAP = timedelta(minutes=10)
 
 
 @dataclass
@@ -53,6 +56,29 @@ class DeadBandTest:
     _history: deque[tuple[datetime, float]] = field(
         default_factory=lambda: deque(maxlen=60), init=False
     )
+
+    def cooled_before(
+        self, now: datetime, rows: Iterable[tuple[datetime, float | None, float | None]]
+    ) -> None:
+        """Count the cooling from before the test: recorded (time, radiator, valve), oldest first.
+
+        Only the last stretch with the valve shut counts. Minutes in which the TRV was
+        offline (after a restart) are skipped, as long as they are few.
+        """
+        since: datetime | None = None
+        for t, radiator, valve in rows:
+            if t > now or radiator is None or valve is None:
+                continue
+            if valve >= 0.5 or (since is not None and t - since > MAX_GAP):
+                self._history.clear()
+                self._began = None
+            since = t
+            if valve < 0.5:
+                self._began = self._began or t
+                self._history.append((t, radiator))
+        if since is None or now - since > MAX_GAP:
+            self._history.clear()
+            self._began = None
 
     @property
     def settling(self) -> bool:

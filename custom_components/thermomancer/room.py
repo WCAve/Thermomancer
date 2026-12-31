@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -71,7 +71,7 @@ from .controller import (
     apply_safety,
     valve_for_heat,
 )
-from .dead_band import LAST, DeadBandTest
+from .dead_band import LAST, SETTLE_MAX, DeadBandTest
 from .health import (
     ISSUE_EXTERNAL,
     ISSUE_OFFSET,
@@ -90,7 +90,7 @@ from .settings import (
     switch,
 )
 from .shower import ShowerDetector
-from .store import Sample
+from .store import Row, Sample
 from .window import WindowDetector
 
 _LOGGER = logging.getLogger(__name__)
@@ -123,6 +123,10 @@ TRV_SETTING_KEYS = {
     ISSUE_OFFSET: "local_temperature_calibration",
     ISSUE_EXTERNAL: "external_temperature_sensor",
 }
+
+
+async def _nothing_recorded(since: float) -> list[Row]:
+    return []
 
 
 class TakeoverFailed(HomeAssistantError):
@@ -203,6 +207,8 @@ class Room:
         self.outdoor_sensor = outdoor_sensor
         self._record = record
         self.save_state = save_state
+        # Reads back the recorded minutes from a unix time on; set once the database is open.
+        self.recorded: Callable[[float], Awaitable[list[Row]]] = _nothing_recorded
 
         # "control" while Thermomancer holds the TRV; persisted, so a restart lets go of it.
         self.held_by: str | None = None
@@ -966,12 +972,24 @@ class Room:
                 translation_key="dead_band_not_now",
                 translation_placeholders={"room": self.name},
             )
-        self.dead_band_test = DeadBandTest(
+        now = dt_util.now()
+        test = DeadBandTest(
             last=int(min(LAST, self.valve_max)), hold=timedelta(minutes=self.dead_band_step)
         )
+        if self.valve_at == 0:
+            # The valve may have been shut for a while: that cooling counts too.
+            shut_since = max(now - SETTLE_MAX, self.valve_moved_at)
+            rows = await self.recorded(shut_since.timestamp())
+            if self.dead_band_test is not None or not self.control_active:
+                return  # pressed twice, or heating stopped meanwhile
+            test.cooled_before(
+                now, [(dt_util.utc_from_timestamp(w.ts), w.t_radiator, w.valve) for w in rows]
+            )
+        self.dead_band_test = test
         self.notify(
             "Measuring from which opening the radiator gives heat. The valve stays shut until "
-            "the radiator has cooled down (at most 3 hours) and then opens a little further "
+            "the radiator has cooled down (at most 3 hours, counted from when it shut) and "
+            "then opens a little further "
             f"every {self.dead_band_step} minutes. That can take most of a day, and the room "
             "cools meanwhile. Changing the thermostat or pressing the button again stops it.",
             topic="dead_band",

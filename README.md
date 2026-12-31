@@ -122,7 +122,7 @@ With *Valve opening without heating* above the dead band, the radiator always gi
 
 A radiator valve gives nothing at all up to some opening, the *dead band*, often between 10% and 25%. A correct value keeps the temperature steadier.
 
-Press **Measure dead band** when the building's water is hot and it's fine for the room to cool for a while: a low dead band takes 2 to 5 hours, a high one most of a day. The valve stays shut until the radiator has cooled down (at most 3 hours), then opens a little further each step, up to 40%, until the TRV's sensor reads 0.5 °C warmer. The result is filled in as the room's *Dead band*, and you get a notification.
+Press **Measure dead band** when the building's water is hot and it's fine for the room to cool for a while: a low dead band takes 2 to 5 hours, a high one most of a day. The valve stays shut until the radiator has cooled down (at most 3 hours; time it was already shut counts), then opens a little further each step, up to 40%, until the TRV's sensor reads 0.5 °C warmer. The result is filled in as the room's *Dead band*, and you get a notification.
 
 - It stops when you press the button again, change the thermostat or a setting that affects heating, when a safety rule takes over, when the room gets colder than *Never colder than*, or when Home Assistant restarts. The dead band then stays as it was.
 - If your radiator warms up slowly, use a longer wait per step. With too short a wait, the result comes out too high.

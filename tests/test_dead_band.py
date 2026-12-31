@@ -102,6 +102,34 @@ def test_a_room_that_warms_or_cools_is_not_heat(sun: float) -> None:
     assert _run_like_a_trvzb(100, sun=sun).result is None
 
 
+def _cooled(*rows: tuple[int, float | None, float | None]) -> int:
+    """The first opening, after (minutes ago, radiator, valve) was recorded."""
+    test = DeadBandTest()
+    test.cooled_before(START, [(START - timedelta(minutes=m), t, v) for m, t, v in rows])
+    return test.step(START, 20.0, 21.0, 0)
+
+
+def _shut(first: int, last: int = 1, reading: float = 21.0) -> list[tuple[int, float, float]]:
+    return [(m, reading, 0.0) for m in range(first, last - 1, -1)]
+
+
+def test_cooling_from_before_the_test_counts() -> None:
+    assert _cooled(*_shut(45)) == 4
+    assert _cooled() == 0
+    assert _cooled(*_shut(20)) == 0  # not long enough
+    assert _cooled(*_shut(45, 25, 23.0), *_shut(24)) == 0  # still cooling
+
+
+def test_only_the_last_stretch_with_the_valve_shut_counts() -> None:
+    assert _cooled(*_shut(90, 21), (20, 21.0, 12.0), *_shut(19)) == 0
+    assert _cooled(*_shut(90, 50), *_shut(30)) == 0  # nothing recorded for 20 minutes
+    assert _cooled(*_shut(90, 15)) == 0  # nor for the last 15
+
+
+def test_a_restart_does_not_undo_the_cooling() -> None:
+    assert _cooled(*_shut(45, 9), (8, None, None), (7, 21.0, None), *_shut(6)) == 4
+
+
 async def _press(hass: HomeAssistant) -> None:
     await hass.services.async_call("button", "press", {"entity_id": BUTTON}, blocking=True)
     await hass.async_block_till_done()
@@ -152,6 +180,21 @@ async def test_the_result_becomes_the_rooms_setting(hass: HomeAssistant, freezer
     room = entry.runtime_data.rooms[room_id]
     assert room.dead_band == 16 and room.dead_band_test is None
     assert room.control_active and home.valve() > 16  # heating again
+
+
+async def test_a_radiator_that_is_already_cold_starts_right_away(
+    hass: HomeAssistant, freezer
+) -> None:
+    entry, room_id, home = await setup(hass, learn_only=False)
+    _trv_reads(hass, 21.0)
+    await _set_target(hass, 18.0)  # the room is at 20 °C
+    for _ in range(45):
+        hass.states.async_set("sensor.room_temp", "20.0", force_update=True)
+        await tick(hass, freezer)
+    assert home.valve() == 0
+    await _press(hass)
+    assert entry.runtime_data.rooms[room_id].dead_band_test is not None
+    assert home.valve() == 4
 
 
 async def test_changing_the_thermostat_stops_it(hass: HomeAssistant, freezer) -> None:
