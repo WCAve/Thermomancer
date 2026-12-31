@@ -1,7 +1,7 @@
 [project]
 name = "thermomancer"
 version = "1.0.0a5"
-description = "A multi-room thermostat for Home Assistant"
+description = "A simple, predictable thermostat per room for Home Assistant that steers radiator valves directly"
 requires-python = ">=3.13"
 license = "MIT"
 
