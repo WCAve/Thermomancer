@@ -6,7 +6,7 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0a6] - 2026-12-31
+## [1.0.0a7] - 2026-12-31
 
 ### Fixed
 
