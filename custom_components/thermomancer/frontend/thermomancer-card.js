@@ -131,6 +131,8 @@ class ThermomancerCard extends HTMLElement {
     if (c.active) {
       status = c.safety_rule === "airco_cooling"
         ? "Radiator shut while the airco cools"
+        : c.measuring_dead_band
+        ? `Measuring the dead band, valve ${fmt(c.valve, 0, "%")}`
         : `${c.preheating ? "Preheating" : "Heating"}, valve ${fmt(c.valve, 0, "%")}`;
     } else if (c.hvac_on) {
       status = BLOCKED[c.blocked] || "Waiting";

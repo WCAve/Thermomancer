@@ -6,6 +6,16 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a2] - 2026-12-31
+
+### Added
+
+- **Measure a room's dead band** with the new *Measure dead band* button (also on the panel).
+  It is the séances' opening test on its own: a few hours, only when you start it, and the
+  result is filled in as the room's setting.
+- **Limits on the valve opening**: *Smallest valve opening* and *Largest valve opening* per
+  room. The valve can always shut, and frost protection ignores the largest.
+
 ## [1.0.0a1] - 2026-12-31
 
 An alpha of 1.0.0, to try out before the real release.

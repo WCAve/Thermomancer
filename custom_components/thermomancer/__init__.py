@@ -50,10 +50,10 @@ from .websocket_api import async_register as async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.CLIMATE, Platform.SENSOR]
+PLATFORMS = [Platform.BUTTON, Platform.CLIMATE, Platform.SENSOR]
 STATE_VERSION = 1
 # The entities a room has, by the end of their unique id; any other is from before 1.0.
-ENTITY_KEYS = ("_thermostat", "_valve_position")
+ENTITY_KEYS = ("_thermostat", "_valve_position", "_measure_dead_band")
 # The most the room form takes for the dead band.
 MAX_DEAD_BAND = 40
 

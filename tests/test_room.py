@@ -224,10 +224,14 @@ async def test_removing_thermomancer_deletes_its_data(
     assert not (tmp_path / ".storage" / f"thermomancer.{entry.entry_id}.state").exists()
 
 
-async def test_only_the_thermostat_and_the_valve_position(hass: HomeAssistant) -> None:
+async def test_a_room_has_few_entities(hass: HomeAssistant) -> None:
     entry, _, _ = await setup(hass)
     ours = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    assert {e.entity_id for e in ours} == {"climate.woonkamer", "sensor.woonkamer_valve_position"}
+    assert {e.entity_id for e in ours} == {
+        "button.woonkamer_measure_dead_band",
+        "climate.woonkamer",
+        "sensor.woonkamer_valve_position",
+    }
     assert set(hass.services.async_services_for_domain(DOMAIN)) == {"set_schedule"}
 
 
@@ -356,7 +360,9 @@ async def test_upgrading_from_0_16(hass: HomeAssistant, hass_storage, freezer) -
     assert entry.subentries[room_id].data["valve_dead_band"] == 20
     assert room.dead_band == 20
     ours = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    assert {e.unique_id for e in ours} == {f"{room_id}_thermostat", f"{room_id}_valve_position"}
+    assert {e.unique_id for e in ours} == {
+        f"{room_id}_{key}" for key in ("thermostat", "valve_position", "measure_dead_band")
+    }
 
     # Emptying the setting goes back to the standard one, also after a restart.
     data = {k: v for k, v in entry.subentries[room_id].data.items() if k != "valve_dead_band"}

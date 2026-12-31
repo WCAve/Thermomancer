@@ -45,6 +45,8 @@
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
             "valve_dead_band": "Valve opens at (dead band)",
+            "valve_min_opening": "Smallest valve opening",
+            "valve_max_opening": "Largest valve opening",
             "heat_sources": "Other heat sources (power sensors)",
             "airco": "Air conditioner",
             "airco_frequency": "Air conditioner compressor frequency",
@@ -66,7 +68,9 @@
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
-            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty for the standard 12%. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.",
+            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty for the standard 12%, or press the room's Measure dead band button to have it measured and filled in. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.",
+            "valve_min_opening": "Whenever the valve opens at all, it opens at least this far. It still shuts fully when no heat is needed. 0 (the default) means no minimum.",
+            "valve_max_opening": "Heating never opens the valve further than this. Frost protection still opens it fully. 100 (the default) means no maximum.",
             "heat_sources": "Devices that warm the room, such as a PC. Heating eases off while they run: 25% less heat per kW, at most 30% less.",
             "airco": "Optional. An air conditioner that heats or cools this room. The radiator stays shut while it cools. Thermomancer never switches the air conditioner itself.",
             "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
@@ -92,6 +96,8 @@
             "valve_opening": "Valve opening degree",
             "valve_closing": "Valve closing degree",
             "valve_dead_band": "Valve opens at (dead band)",
+            "valve_min_opening": "Smallest valve opening",
+            "valve_max_opening": "Largest valve opening",
             "heat_sources": "Other heat sources (power sensors)",
             "airco": "Air conditioner",
             "airco_frequency": "Air conditioner compressor frequency",
@@ -113,7 +119,9 @@
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
-            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty for the standard 12%. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.",
+            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty for the standard 12%, or press the room's Measure dead band button to have it measured and filled in. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.",
+            "valve_min_opening": "Whenever the valve opens at all, it opens at least this far. It still shuts fully when no heat is needed. 0 (the default) means no minimum.",
+            "valve_max_opening": "Heating never opens the valve further than this. Frost protection still opens it fully. 100 (the default) means no maximum.",
             "heat_sources": "Devices that warm the room, such as a PC. Heating eases off while they run: 25% less heat per kW, at most 30% less.",
             "airco": "Optional. An air conditioner that heats or cools this room. The radiator stays shut while it cools. Thermomancer never switches the air conditioner itself.",
             "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
@@ -132,7 +140,9 @@
       },
       "error": {
         "comfort_band": "'Never colder than' must be lower than 'Never warmer than'.",
-        "preset_outside_band": "Comfort and eco temperatures must lie between the two limits."
+        "preset_outside_band": "Comfort and eco temperatures must lie between the two limits.",
+        "valve_limits": "The smallest valve opening can't be larger than the largest.",
+        "valve_max_in_dead_band": "The largest valve opening must be above the dead band (12% if you left that empty), or the radiator never gives heat."
       },
       "abort": {
         "reconfigure_successful": "Settings saved."
@@ -148,6 +158,11 @@
     "climate": {
       "thermostat": {
         "name": "Thermostat"
+      }
+    },
+    "button": {
+      "measure_dead_band": {
+        "name": "Measure dead band"
       }
     }
   },
@@ -169,6 +184,9 @@
     },
     "invalid_schedule": {
       "message": "That schedule can't be used: {error}."
+    },
+    "dead_band_not_now": {
+      "message": "Can't measure {room}'s dead band now. Thermomancer must be heating the room, with no safety rule active and the TRV online. Try again in a minute."
     }
   },
   "issues": {
@@ -234,7 +252,7 @@
     },
     "target_out_of_reach": {
       "title": "{room} can't reach its target",
-      "description": "For {hours} hours, Thermomancer has had the valve of {room} fully open, and the room is still at {temperature} °C instead of {target} °C. The radiator can't deliver more: the building's water may not be hot enough, the valve may be stuck, or the radiator may be too small for this target. Thermomancer keeps heating. This issue clears by itself once the room gets there or the target is lowered."
+      "description": "For {hours} hours, Thermomancer has had the valve of {room} as far open as it may go, and the room is still at {temperature} °C instead of {target} °C. The radiator can't deliver more: the building's water may not be hot enough, the valve may be stuck, or the radiator may be too small for this target. Thermomancer keeps heating. This issue clears by itself once the room gets there or the target is lowered."
     }
   },
   "selector": {

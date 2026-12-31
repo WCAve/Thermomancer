@@ -14,7 +14,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
@@ -40,6 +40,8 @@ from .const import (
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_DEAD_BAND,
+    CONF_VALVE_MAX,
+    CONF_VALVE_MIN,
     CONF_VALVE_OPENING,
     CONF_WARN_UNREACHABLE,
     CONF_WINDOW_DETECTION,
@@ -50,6 +52,8 @@ from .const import (
     DEFAULT_COMFORT_TEMPERATURE,
     DEFAULT_ECO_TEMPERATURE,
     DEFAULT_PREHEAT,
+    DEFAULT_VALVE_MAX,
+    DEFAULT_VALVE_MIN,
     DOMAIN,
     FROST_PROTECTION,
     HARD_MAX_TEMPERATURE,
@@ -72,6 +76,7 @@ from .controller import (
     apply_safety,
     valve_for_heat,
 )
+from .dead_band import LAST, DeadBandTest
 from .health import (
     ISSUE_EXTERNAL,
     ISSUE_OFFSET,
@@ -198,6 +203,8 @@ class Room:
         self.preheat = timedelta(minutes=int(cfg.get(CONF_PREHEAT, DEFAULT_PREHEAT)))
         dead = cfg.get(CONF_VALVE_DEAD_BAND)
         self.dead_band_setting: float | None = float(dead) if dead is not None else None
+        self.valve_min = float(cfg.get(CONF_VALVE_MIN, DEFAULT_VALVE_MIN))
+        self.valve_max = float(cfg.get(CONF_VALVE_MAX, DEFAULT_VALVE_MAX))
         self.warn_unreachable = bool(cfg.get(CONF_WARN_UNREACHABLE, True))
         self.presets = {
             PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
@@ -248,6 +255,8 @@ class Room:
         # The controller's last wish before the safety rules, reused between its steps.
         self._wish: float | None = None
         self._act_now = False
+        # Measuring the valve's dead band, while that runs (started by the user).
+        self.dead_band_test: DeadBandTest | None = None
         # Health
         self.issues: set[str] = set()
         self._trv_missing_since: datetime | None = None
@@ -407,6 +416,7 @@ class Room:
 
     def act_now(self) -> None:
         """Act on a new target right away instead of at the next 5-minute control step."""
+        self._stop_dead_band_test("the thermostat was changed")
         self._act_now = True
         if self.control_active and not self._busy.locked():
             self.hass.async_create_task(self._control_now(), eager_start=False)
@@ -427,8 +437,9 @@ class Room:
         return DEFAULT_DEAD_BAND
 
     def valve_for(self, heat: float) -> float:
-        """The opening (percent) for this share of full heat, on the room's curve."""
-        return valve_for_heat(heat, self.dead_band)
+        """The opening (percent) for this share of full heat, on the room's curve and limits."""
+        valve = valve_for_heat(heat, self.dead_band)
+        return min(self.valve_max, max(self.valve_min, valve)) if valve > 0 else 0.0
 
     # ----------------------------------------------------------------- readings
 
@@ -680,7 +691,7 @@ class Room:
             if key == ISSUE_OUT_OF_REACH and key not in self.issues:
                 self.notify(
                     f"{self.name} hasn't reached {placeholders['target']} °C after "
-                    f"{placeholders['hours']} hours with the valve fully open (it is "
+                    f"{placeholders['hours']} hours with the valve as far open as it may go (it is "
                     f"{placeholders['temperature']} °C). The radiator can't deliver more: "
                     "the building's water may not be hot enough, the valve may be stuck or "
                     "the radiator may be too small for this target. Thermomancer keeps "
@@ -787,7 +798,10 @@ class Room:
             # doesn't wind up behind an open window) and starts again once it lets go.
             self._act_now = True
             self.why = {"by": "safety", "rule": rule, "valve": forced}
+            self._stop_dead_band_test(f"a safety rule took over ({rule.replace('_', ' ')})")
             await self._write_valve(forced, now)
+            return
+        if self.dead_band_test is not None and await self._run_dead_band_test(now, r):
             return
         due = (
             self._act_now
@@ -820,7 +834,7 @@ class Room:
         }
         await self._write_valve(valve, now)
         short = r.t_room is not None and r.t_room < self.heating_target(now) - OUT_OF_REACH_MARGIN
-        if valve >= 99 and short:
+        if valve >= min(99, self.valve_max) and short:
             self._full_since = self._full_since or now
         else:
             self._full_since = None
@@ -848,6 +862,93 @@ class Room:
         self.save_state()  # the PI's integral survives a restart
         return self.valve_for(heat)
 
+    # ------------------------------------------------------------ dead band test
+
+    async def async_measure_dead_band(self) -> None:
+        """Start measuring the valve's dead band, or stop a measurement that runs."""
+        if self.dead_band_test is not None:
+            self._stop_dead_band_test("you stopped it")
+            self.act_now()
+            self.notify_listeners()
+            return
+        r = self.readings
+        if (
+            not self.control_active
+            or self.restore_pending
+            or self.safety_rule is not None
+            or r is None
+            or r.t_radiator is None
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="dead_band_not_now",
+                translation_placeholders={"room": self.name},
+            )
+        self.dead_band_test = DeadBandTest(last=int(min(LAST, self.valve_max)))
+        self.notify(
+            "Measuring from which opening the radiator gives heat. The valve stays shut until "
+            "the radiator has cooled down (at most 90 minutes) and then opens a little further "
+            "every 20 minutes. That takes a few hours, and the room cools meanwhile. Changing "
+            "the thermostat or pressing the button again stops it.",
+            topic="dead_band",
+        )
+        if not self._busy.locked():
+            await self._control_now()
+
+    async def _run_dead_band_test(self, now: datetime, r: Readings) -> bool:
+        """One minute of the test. False when it is over and heating carries on."""
+        test = self.dead_band_test
+        assert test is not None and r.t_room is not None
+        if r.t_radiator is None:
+            self._stop_dead_band_test("the TRV reports no temperature")
+        elif r.t_room < self.comfort_min:
+            self._stop_dead_band_test("the room got colder than Never colder than")
+        else:
+            valve = test.step(now, r.t_room, r.t_radiator, self._last_written)
+            if not test.finished:
+                self.why = {"by": "dead_band_test", "settling": test.settling, "valve": valve}
+                self._full_since = None
+                self._act_now = True  # heating decides afresh afterwards
+                await self._write_valve(valve, now)
+                return True
+            self._dead_band_measured(test)
+        return False
+
+    def _dead_band_measured(self, test: DeadBandTest) -> None:
+        """Tell the user, and make the result the room's setting."""
+        self.dead_band_test = None
+        if test.result is None:
+            self.notify(
+                f"The radiator didn't get warm with the valve open up to {test.last}%, so the "
+                f"dead band stays at {self.dead_band:g}%. The TRV may sit too far from the "
+                "radiator to feel it, or the building's water was cold.",
+                topic="dead_band",
+            )
+            return
+        self.notify(
+            f"{self.name}'s radiator gives no heat up to {test.result}% open. That is now the "
+            f"room's dead band (it was {self.dead_band:g}%). You can change it in the room's "
+            "settings.",
+            topic="dead_band",
+        )
+        _LOGGER.info("%s: measured a dead band of %d%%", self.name, test.result)
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if (subentry := entry.subentries.get(self.id)) is not None:
+                # A changed setting reloads Thermomancer, which picks heating up again.
+                self.hass.config_entries.async_update_subentry(
+                    entry, subentry, data={**subentry.data, CONF_VALVE_DEAD_BAND: test.result}
+                )
+
+    def _stop_dead_band_test(self, why: str) -> None:
+        if self.dead_band_test is None:
+            return
+        self.dead_band_test = None
+        self.notify(
+            f"Measuring the dead band stopped: {why}. It stays at {self.dead_band:g}%, and "
+            "heating carries on as usual.",
+            topic="dead_band",
+        )
+
     async def async_set_hvac(self, on: bool) -> None:
         """Heat (the temperature set, or the schedule) or off (hold comfort_min).
 
@@ -860,6 +961,7 @@ class Room:
             self.hvac_on = on
             self.control_stopped = None
             self._conflicts.clear()
+            self._stop_dead_band_test("the thermostat was changed")
             self.save_state()
             await self._sync_control()
             self._act_now = True
@@ -880,6 +982,7 @@ class Room:
         elif not want and self.control_active:
             await self.async_release()
             self._control_reset()
+            self._stop_dead_band_test("heating stopped")
             self.safety_rule = None
             _LOGGER.info("%s: heating control let go of the TRV", self.name)
 
@@ -1321,6 +1424,7 @@ class Room:
 
     async def _let_go(self, seconds: float, why: str) -> None:
         self._stopping = True
+        self._stop_dead_band_test("Thermomancer restarted")
         if self.owner is None:
             return
         released = await self._release_with_timeout(seconds)

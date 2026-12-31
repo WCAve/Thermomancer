@@ -37,6 +37,8 @@ from .const import (
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_DEAD_BAND,
+    CONF_VALVE_MAX,
+    CONF_VALVE_MIN,
     CONF_VALVE_OPENING,
     CONF_WARN_UNREACHABLE,
     CONF_WINDOW_DETECTION,
@@ -47,6 +49,8 @@ from .const import (
     DEFAULT_ECO_TEMPERATURE,
     DEFAULT_KEEP_DAYS,
     DEFAULT_PREHEAT,
+    DEFAULT_VALVE_MAX,
+    DEFAULT_VALVE_MIN,
     DOMAIN,
     FROST_PROTECTION,
     HARD_MAX_TEMPERATURE,
@@ -54,6 +58,7 @@ from .const import (
     NAME,
     SUBENTRY_ROOM,
 )
+from .controller import DEFAULT_DEAD_BAND
 
 
 def _hub_schema(defaults: dict[str, Any]) -> vol.Schema:
@@ -120,6 +125,28 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
                 selector.NumberSelectorConfig(
                     min=0,
                     max=40,
+                    step=1,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_VALVE_MIN, default=d.get(CONF_VALVE_MIN, DEFAULT_VALVE_MIN)
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=50,
+                    step=1,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(
+                CONF_VALVE_MAX, default=d.get(CONF_VALVE_MAX, DEFAULT_VALVE_MAX)
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=10,
+                    max=100,
                     step=1,
                     unit_of_measurement="%",
                     mode=selector.NumberSelectorMode.BOX,
@@ -198,6 +225,12 @@ def _validate_room(data: dict[str, Any]) -> dict[str, str]:
             value = data.get(key)
             if value is not None and not data[CONF_COMFORT_MIN] <= value <= data[CONF_COMFORT_MAX]:
                 errors[key] = "preset_outside_band"
+    largest = data.get(CONF_VALVE_MAX, DEFAULT_VALVE_MAX)
+    dead_band = data.get(CONF_VALVE_DEAD_BAND)
+    if data.get(CONF_VALVE_MIN, DEFAULT_VALVE_MIN) > largest:
+        errors[CONF_VALVE_MIN] = "valve_limits"
+    elif largest <= (DEFAULT_DEAD_BAND if dead_band is None else dead_band):
+        errors[CONF_VALVE_MAX] = "valve_max_in_dead_band"
     return errors
 
 

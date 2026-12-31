@@ -30,7 +30,9 @@ it back unless the user asks.
   the user disables those by hand.
 - The PI works in heat share and goes through a valve curve (`valve_for_heat`) that gives
   nothing up to the room's dead band (the room option `valve_dead_band`, else 12%). Safety and
-  cap openings are heat shares too. Leave its gains alone unless recordings show a problem.
+  cap openings are heat shares too. The room's
+  `valve_min_opening` and `valve_max_opening` limit every opening except frost protection and
+  the dead band test's small steps (which do respect the maximum). Leave its gains alone unless recordings show a problem.
 - The thermostat's Off holds `comfort_min`; Heat holds the temperature the user set. A
   schedule only applies when the user switched on *Follow a schedule* (`use_schedule`, off by
   default), and preheating for it only with `preheat_minutes` above 0: never add behaviour
@@ -55,6 +57,7 @@ it back unless the user asks.
   - `store.py`: the recorded `Row` and the SQLite observation store (`/config/thermomancer/observations.db`), nightly pruning, moves a corrupt file aside
   - `controller.py`: schedule, PI controller, valve curve and safety rules, pure Python, unit-tested
   - `climate.py`: the room thermostat entity and the `set_schedule` service
+  - `dead_band.py`: the dead band test (started by the user with a button), pure Python, unit-tested
   - `history.py`: downsampling, segments and gaps for charts, CSV export, pure Python, unit-tested
   - `websocket_api.py`: `thermomancer/rooms`, `thermomancer/history`, `thermomancer/export` for the frontend
   - `frontend/`: card, panel and shared chart code (plain JS modules, no build step), registered by `frontend/__init__.py`
