@@ -79,6 +79,9 @@ it back unless the user asks.
 - `tests/`: pytest with `pytest-homeassistant-custom-component`. The room fixture defaults
   to Only record; anything about holding, handing over or letting go of the TRV must also be
   tested with `learn_only=False`, the way the rooms really run.
+- `README.md` is for users and stays short; technical details go in `docs/how-it-works.md`.
+  Update both when behaviour or defaults change. The README links to it with a full URL,
+  because HACS shows the README outside GitHub.
 - `.github/workflows/`: Hassfest, HACS validation, Ruff, pytest
 
 ## Before committing
