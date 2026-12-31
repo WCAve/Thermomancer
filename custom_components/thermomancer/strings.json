@@ -3,27 +3,23 @@
     "step": {
       "user": {
         "title": "Thermomancer",
-        "description": "Set up Thermomancer, the self-learning thermostat. Add rooms after setup.",
+        "description": "Set up Thermomancer, the multi-room thermostat. Add rooms after setup.",
         "data": {
           "outdoor_sensor": "Outdoor temperature sensor",
-          "keep_days": "Keep recordings for",
-          "supply_sensor": "Supply water temperature (pipe probe)"
+          "keep_days": "Keep recordings for"
         },
         "data_description": {
-          "keep_days": "Recordings older than three months are merged into one row per 5 minutes (séance recordings after a year) and deleted after this. The model only reads the last 60 days.",
-          "supply_sensor": "Optional. A temperature probe on a radiator's incoming hot-water pipe. It tells the model how hot the building's water is, which is used instead of guessing it from the outdoor temperature and the time of day. One probe for the whole home is enough."
+          "keep_days": "Recordings older than three months are merged into one row per 5 minutes and deleted after this."
         }
       },
       "reconfigure": {
         "title": "Thermomancer settings",
         "data": {
           "outdoor_sensor": "Outdoor temperature sensor",
-          "keep_days": "Keep recordings for",
-          "supply_sensor": "Supply water temperature (pipe probe)"
+          "keep_days": "Keep recordings for"
         },
         "data_description": {
-          "keep_days": "Recordings older than three months are merged into one row per 5 minutes (séance recordings after a year) and deleted after this. The model only reads the last 60 days.",
-          "supply_sensor": "Optional. A temperature probe on a radiator's incoming hot-water pipe. It tells the model how hot the building's water is, which is used instead of guessing it from the outdoor temperature and the time of day. One probe for the whole home is enough."
+          "keep_days": "Recordings older than three months are merged into one row per 5 minutes and deleted after this."
         }
       }
     },
@@ -41,7 +37,7 @@
       "step": {
         "user": {
           "title": "Room",
-          "description": "Thermomancer records this room every minute and heats it from the room sensor, unless you choose Learn only.",
+          "description": "Thermomancer records this room every minute and heats it from the room sensor, unless you choose Only record.",
           "data": {
             "name": "Name",
             "temperature_sensor": "Room temperature sensor",
@@ -58,40 +54,37 @@
             "window_detection": "Detect open windows from a temperature drop",
             "comfort_min": "Never colder than",
             "comfort_max": "Never warmer than",
-            "return_temperature": "Temperature when you're back",
-            "recovery_lead_minutes": "Start reheating this long before you're back",
             "comfort_temperature": "Comfort temperature",
             "eco_temperature": "Eco temperature",
             "use_schedule": "Follow a schedule",
-            "use_model": "Use the learned model",
+            "preheat_minutes": "Start heating early for the schedule",
             "warn_unreachable": "Warn when the target can't be reached",
-            "learn_only": "Learn only",
+            "learn_only": "Only record",
             "inside_doors": "Inside door sensors",
             "humidity_sensor": "Humidity sensor (for showers)"
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
-            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty to use what a séance's opening test measured, or 12% until then. Heating control and the model both use it.",
-            "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
-            "airco": "Optional. An air conditioner that heats or cools this room. Thermomancer only records it and learns its effect; it never switches it.",
+            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty for the standard 12%. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.",
+            "heat_sources": "Devices that warm the room, such as a PC. Heating eases off while they run: 25% less heat per kW, at most 30% less.",
+            "airco": "Optional. An air conditioner that heats or cools this room. The radiator stays shut while it cools. Thermomancer never switches the air conditioner itself.",
             "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
-            "airco_power": "Electrical power of the air conditioner. The model learns its effect per kilowatt.",
-            "airco_defrost": "On while the unit defrosts. Those minutes are left out of learning.",
-            "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
+            "airco_power": "Electrical power of the air conditioner. Recorded, and used to tell whether it runs when there is no compressor frequency.",
+            "airco_defrost": "On while the unit defrosts. Recorded with the room.",
             "eco_temperature": "The Eco preset, and with a schedule whenever it says eco. 'Away' uses 'Never colder than'.",
             "use_schedule": "Off (the default): the thermostat holds the temperature you set, day and night, until you change it. On: it follows the room's weekly schedule (set with the thermomancer.set_schedule action; comfort from 07:00 and eco from 23:00 until you set one), and a temperature you set lasts until the schedule's next change.",
-            "use_model": "On (the default): once the room's model has proven itself, heating plans ahead with it and times the reheat, and control uses the valve curve it learned. Off: heating always uses the simple controller with a standard valve curve. The model is still learned and shown, but never steers the radiator, and Thermomancer doesn't suggest séances or warn about drift. Useful for a radiator the model can't see well, for example when the TRV sits away from it.",
+            "preheat_minutes": "How many minutes before the schedule goes to a warmer temperature the room starts heating for it. 0 (the default) starts at the scheduled time. Only used with Follow a schedule.",
             "warn_unreachable": "On (the default): you get a notification and a Repairs issue when the valve has been fully open for 3 hours and the room is still more than 0.3 °C below its target. Off: no warning for this room. Heating works the same either way. Useful for a room whose radiator often can't reach the target you set.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
-            "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
-            "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; the model learns how much heat it costs.",
-            "humidity_sensor": "In a bathroom: a sudden rise in humidity means a shower is running, which the model counts as a heat source."
+            "learn_only": "Thermomancer records this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
+            "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; for 15 minutes after one opens, a sudden drop in temperature isn't taken for an open window.",
+            "humidity_sensor": "In a bathroom: a sudden rise in humidity means a shower is running. The drop in temperature after it isn't taken for an open window."
           }
         },
         "reconfigure": {
           "title": "Change room",
-          "description": "Thermomancer records this room every minute and heats it from the room sensor, unless you choose Learn only.",
+          "description": "Thermomancer records this room every minute and heats it from the room sensor, unless you choose Only record.",
           "data": {
             "name": "Name",
             "temperature_sensor": "Room temperature sensor",
@@ -108,41 +101,37 @@
             "window_detection": "Detect open windows from a temperature drop",
             "comfort_min": "Never colder than",
             "comfort_max": "Never warmer than",
-            "return_temperature": "Temperature when you're back",
-            "recovery_lead_minutes": "Start reheating this long before you're back",
             "comfort_temperature": "Comfort temperature",
             "eco_temperature": "Eco temperature",
             "use_schedule": "Follow a schedule",
-            "use_model": "Use the learned model",
+            "preheat_minutes": "Start heating early for the schedule",
             "warn_unreachable": "Warn when the target can't be reached",
-            "learn_only": "Learn only",
+            "learn_only": "Only record",
             "inside_doors": "Inside door sensors",
             "humidity_sensor": "Humidity sensor (for showers)"
           },
           "data_description": {
             "valve_opening": "The number entity that sets how far the valve opens, for example on a Sonoff TRVZB.",
             "valve_closing": "Optional, but recommended. With it, Thermomancer sets the TRV to 7 °C and the opening degree to 100%, and steers the valve with the closing degree, so the TRV still protects against frost if Home Assistant stops.",
-            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty to use what a séance's opening test measured, or 12% until then. Heating control and the model both use it.",
-            "heat_sources": "Devices that warm the room, such as a PC. Their power is recorded so the model can learn their effect.",
-            "airco": "Optional. An air conditioner that heats or cools this room. Thermomancer only records it and learns its effect; it never switches it.",
+            "valve_dead_band": "Optional. How far this radiator's valve must open before any heat comes through. Leave it empty for the standard 12%. If a room overshoots at small openings, lower it; if it stays cold until the valve is well open, raise it.",
+            "heat_sources": "Devices that warm the room, such as a PC. Heating eases off while they run: 25% less heat per kW, at most 30% less.",
+            "airco": "Optional. An air conditioner that heats or cools this room. The radiator stays shut while it cools. Thermomancer never switches the air conditioner itself.",
             "airco_frequency": "Tells whether the compressor really runs (fan only does not heat or cool).",
-            "airco_power": "Electrical power of the air conditioner. The model learns its effect per kilowatt.",
-            "airco_defrost": "On while the unit defrosts. Those minutes are left out of learning.",
-            "recovery_lead_minutes": "Used until Thermomancer has learned how fast the room warms up. After that it times the reheat itself.",
+            "airco_power": "Electrical power of the air conditioner. Recorded, and used to tell whether it runs when there is no compressor frequency.",
+            "airco_defrost": "On while the unit defrosts. Recorded with the room.",
             "eco_temperature": "The Eco preset, and with a schedule whenever it says eco. 'Away' uses 'Never colder than'.",
             "use_schedule": "Off (the default): the thermostat holds the temperature you set, day and night, until you change it. On: it follows the room's weekly schedule (set with the thermomancer.set_schedule action; comfort from 07:00 and eco from 23:00 until you set one), and a temperature you set lasts until the schedule's next change.",
-            "use_model": "On (the default): once the room's model has proven itself, heating plans ahead with it and times the reheat, and control uses the valve curve it learned. Off: heating always uses the simple controller with a standard valve curve. The model is still learned and shown, but never steers the radiator, and Thermomancer doesn't suggest séances or warn about drift. Useful for a radiator the model can't see well, for example when the TRV sits away from it.",
+            "preheat_minutes": "How many minutes before the schedule goes to a warmer temperature the room starts heating for it. 0 (the default) starts at the scheduled time. Only used with Follow a schedule.",
             "warn_unreachable": "On (the default): you get a notification and a Repairs issue when the valve has been fully open for 3 hours and the room is still more than 0.3 °C below its target. Off: no warning for this room. Heating works the same either way. Useful for a room whose radiator often can't reach the target you set.",
             "window_detection": "Treat a drop of 0.5 °C within 6 minutes as an open window and close the valve until the temperature rises again (at most 45 minutes). Works alongside window sensors.",
-            "learn_only": "Thermomancer records and learns this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. It starts with a simple PI controller and switches to predictive planning once the room's model has passed a week of shadow mode. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
-            "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; the model learns how much heat it costs.",
-            "humidity_sensor": "In a bathroom: a sudden rise in humidity means a shower is running, which the model counts as a heat source."
+            "learn_only": "Thermomancer records this room but never touches the TRV, which keeps running on its own thermostat. Off (the default): Thermomancer heats the room from the room sensor. The thermostat's Off holds the room at Never colder than; the TRV is never switched off.",
+            "inside_doors": "Doors to other rooms, such as the hallway. An open inside door doesn't stop heating; for 15 minutes after one opens, a sudden drop in temperature isn't taken for an open window.",
+            "humidity_sensor": "In a bathroom: a sudden rise in humidity means a shower is running. The drop in temperature after it isn't taken for an open window."
           }
         }
       },
       "error": {
         "comfort_band": "'Never colder than' must be lower than 'Never warmer than'.",
-        "return_outside_band": "The return temperature must lie between the two limits.",
         "preset_outside_band": "Comfort and eco temperatures must lie between the two limits."
       },
       "abort": {
@@ -151,61 +140,9 @@
     }
   },
   "entity": {
-    "switch": {
-      "seance": {
-        "name": "Séance"
-      }
-    },
-    "datetime": {
-      "back_by": {
-        "name": "Séance back by"
-      },
-      "seance_start": {
-        "name": "Séance start"
-      }
-    },
     "sensor": {
       "valve_position": {
         "name": "Valve position"
-      },
-      "seance_phase": {
-        "name": "Séance phase",
-        "state": {
-          "off": "Off",
-          "scheduled": "Planned",
-          "experimenting": "Experimenting",
-          "recovering": "Reheating",
-          "finished": "Finished"
-        }
-      },
-      "seance_minutes": {
-        "name": "Séance data"
-      },
-      "model_confidence": {
-        "name": "Model confidence"
-      },
-      "heat_loss": {
-        "name": "Heat loss"
-      },
-      "cooling_time_constant": {
-        "name": "Cooling time constant"
-      },
-      "warmup_time": {
-        "name": "Warm-up time"
-      },
-      "forecast_1h": {
-        "name": "Predicted temperature in 1 hour"
-      },
-      "forecast_3h": {
-        "name": "Predicted temperature in 3 hours"
-      },
-      "shadow_error": {
-        "name": "Shadow error"
-      }
-    },
-    "button": {
-      "learn": {
-        "name": "Learn now"
       }
     },
     "climate": {
@@ -224,50 +161,6 @@
           "description": "A list of entries, each with a time (HH:MM), a preset and optionally the days it applies to (mon to sun)."
         }
       }
-    },
-    "reset_model": {
-      "name": "Reset model",
-      "description": "Forget a room's learned model and shadow scores, and learn only from data recorded from now on. For when the room changed for good, such as a new radiator or insulation. The recordings are kept. Heating carries on with the PI controller until the new model has passed a week of shadow mode."
-    },
-    "plan_seance": {
-      "name": "Plan séance",
-      "description": "Run a séance while you're out: experiments start at the start time (now when left out), and the room is back at its return temperature by the end time. A start in the future arms the séance; it starts by itself, also after a restart.",
-      "fields": {
-        "start": {
-          "name": "Start",
-          "description": "When the experiments start. Leave out to start now."
-        },
-        "end": {
-          "name": "Back by",
-          "description": "When you're back: the room is warm again by then."
-        }
-      }
-    },
-    "cancel_seance": {
-      "name": "Cancel séance",
-      "description": "Cancel a planned séance, or stop the running one and hand the room back."
-    },
-    "guide_seance": {
-      "name": "Guide séance",
-      "description": "Choose the valve opening of the séance that is running, for a limited time, instead of its own tests. For an assistant that decides each step from the readings. The comfort limits, an open window and the reheat still win. Without a new instruction in time, the séance's own tests carry on.",
-      "fields": {
-        "valve": {
-          "name": "Valve",
-          "description": "How far to open the valve, in percent."
-        },
-        "hold_minutes": {
-          "name": "Hold",
-          "description": "How long this holds, 5 to 60 minutes, unless a new instruction replaces it."
-        },
-        "reason": {
-          "name": "Reason",
-          "description": "Why this step, shown on the panel and in the log."
-        }
-      }
-    },
-    "seance_status": {
-      "name": "Séance status",
-      "description": "How a room's séance stands: its limits, what decides the valve now, and the last three hours of readings in 5-minute steps. Changes nothing."
     }
   },
   "exceptions": {
@@ -276,36 +169,12 @@
     },
     "invalid_schedule": {
       "message": "That schedule can't be used: {error}."
-    },
-    "seance_not_planned": {
-      "message": "That séance can't be planned: {error}."
-    },
-    "seance_not_guided": {
-      "message": "That séance can't be guided: {error}."
     }
   },
   "issues": {
-    "model_drift": {
-      "title": "{room}: the room model has drifted",
-      "fix_flow": {
-        "step": {
-          "init": {
-            "title": "{room}: the room model has drifted",
-            "description": "Over the last day, Thermomancer's 3-hour predictions for {room} were off by {error} °C on average, more than the {threshold} °C it allows. Something changed: furniture, a window left ajar, the season. {room} is heated by {controller} now. The model keeps learning every night, and a séance helps it relearn faster. Choose what to do, or ignore this; it clears by itself once predictions are good again.",
-            "menu_options": {
-              "back_to_pi": "Switch back to the PI controller (the predictive planner returns after a new week of good predictions)",
-              "reset_model": "Reset the model and learn only from data recorded from now on"
-            }
-          }
-        },
-        "abort": {
-          "room_gone": "This room no longer exists."
-        }
-      }
-    },
     "sensor_stale": {
       "title": "{room}: room temperature sensor not reporting",
-      "description": "The temperature sensor for {room} hasn't reported for 3 hours or is unavailable. Séances stop and Thermomancer holds the valve at 30% until it's back. Check the sensor's battery and connection. This issue clears by itself."
+      "description": "The temperature sensor for {room} hasn't reported for 3 hours or is unavailable. Thermomancer holds the valve at 30% until it's back. Check the sensor's battery and connection. This issue clears by itself."
     },
     "trv_unavailable": {
       "title": "{room}: radiator thermostat unavailable",
@@ -361,7 +230,7 @@
     },
     "airco_defrost_stuck": {
       "title": "{room}: air conditioner defrost sensor stuck",
-      "description": "The defrost sensor of the air conditioner for {room} has been on for {minutes} minutes. Defrost steps are left out of learning, so a stuck sensor throws away the air conditioner's data. Check the sensor. This issue clears by itself."
+      "description": "The defrost sensor of the air conditioner for {room} has been on for {minutes} minutes. The recordings of the air conditioner may be wrong because of it. Check the sensor. This issue clears by itself."
     },
     "target_out_of_reach": {
       "title": "{room} can't reach its target",

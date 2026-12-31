@@ -32,32 +32,27 @@ ROOM = {
         "power": 40,
         "airco": None,
     },
-    "limits": {"comfort_min": 17, "comfort_max": 24, "return_temperature": 21},
-    "seance": {"phase": "off", "planned": False, "recovery_lead_minutes": 180},
+    "limits": {"comfort_min": 17, "comfort_max": 24},
     "control": {
         "hvac_on": True,
         "active": True,
-        "controller": "pi",
-        "valve": 0,
+        "valve": 16,
         "target": 21,
         "preset": "comfort",
         "presets": {"comfort": 21},
         "schedule": [],
+        "dead_band": 12,
         "why": {
-            "by": "seance",
-            "test": "guided",
-            "reason": "guided",
+            "by": "control",
+            "target": 21,
+            "room": 20.5,
+            "hvac_on": True,
             "valve": 16,
-            "guide": {
-                "valve": 16,
-                "until": "2026-12-23T10:20:00+01:00",
-                "reason": "trying <i>16%</i>",
-            },
+            "wish": 16,
+            "dead_band": 12,
+            "pi": {"gap": 20, "held": 5, "other_heat": -1, "other_kw": 0.04, "heat": 24},
         },
-        "plan": None,
     },
-    "model": None,
-    "shadow": {"week": {}, "day": {}, "forecast_1h": None, "forecast_3h": None},
     "issues": [],
     "samples": 10,
 }
@@ -69,7 +64,6 @@ HISTORY = {
     "segments": [],
     "gaps": [],
     "airco": [],
-    "shadow": [],
 }
 
 PAGE = """<!doctype html><body><script type="module">
@@ -133,8 +127,8 @@ def main() -> int:
             panel = pg.evaluate(f"{PANEL}.length")
             print(f"blank: panel html {panel} chars, errors {errors}")
             return 1
-        if "trying &lt;i&gt;16%&lt;/i&gt;" not in pg.evaluate(PANEL):
-            print("the guided step's reason is missing or not escaped")
+        if "Heat asked" not in pg.evaluate(PANEL):
+            print("the reason for the valve's position is missing")
             return 1
         browser.close()
         if errors:

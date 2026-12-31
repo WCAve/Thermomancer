@@ -9,7 +9,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.thermomancer.room import Room
 
-from .test_room import assert_frost, setup, start, tick
+from .test_room import assert_frost, setup, tick
 
 CLIMATE = "climate.woonkamer"
 
@@ -77,19 +77,6 @@ async def test_shutdown_hands_back_heating_control(hass: HomeAssistant, freezer)
     # Heating is still wanted: it takes over again after the restart.
     assert room.control_stopped is None
     assert room.hvac_on
-
-
-async def test_shutdown_ends_a_seance(hass: HomeAssistant, freezer) -> None:
-    entry, room_id, _ = await setup(hass)
-    room = entry.runtime_data.rooms[room_id]
-    await start(hass)
-    assert room.seance_active
-    await run_shutdown_jobs(hass)
-    assert not room.seance_active
-    assert room.owner is None
-    # A Learn only room gets the TRV's own settings back.
-    assert hass.states.get("climate.trv").attributes["temperature"] == 22
-    assert room.seance_resume  # and the séance picks up again after the restart
 
 
 async def test_shutdown_gives_up_in_time_and_retries_at_start(hass: HomeAssistant, freezer) -> None:

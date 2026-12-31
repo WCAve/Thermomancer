@@ -8,7 +8,7 @@ from custom_components.thermomancer.const import QUIET_HEAT
 from custom_components.thermomancer.controller import valve_for_heat
 
 from .test_control import _set_target
-from .test_room import setup, start, tick
+from .test_room import setup, tick
 
 CAP = round(valve_for_heat(QUIET_HEAT))
 
@@ -19,27 +19,6 @@ def _trv_reads(hass: HomeAssistant, value: float) -> None:
     hass.states.async_set(
         "climate.trv", trv.state, {**trv.attributes, "current_temperature": value}
     )
-
-
-async def test_a_quiet_sensor_keeps_the_seance_going_with_the_valve_capped(
-    hass: HomeAssistant, freezer
-) -> None:
-    entry, room_id, home = await setup(hass)
-    room = entry.runtime_data.rooms[room_id]
-    await start(hass)
-    await tick(hass, freezer, 30)
-    _trv_reads(hass, 30.0)  # the radiator warms while the room sensor is silent
-    await tick(hass, freezer, 29)
-    for _ in range(60):  # an hour more without a single report
-        await tick(hass, freezer)
-        assert hass.states.get("switch.woonkamer_seance").state == "on"
-        assert room.decision is not None
-        if room.readings is not None and room.readings.room_quiet:
-            assert home.valve() == min(room.decision.valve, CAP)
-    assert room.readings is not None and room.readings.room_quiet
-    # Three hours without a report: the sensor counts as dead.
-    await tick(hass, freezer, 62)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
 
 
 async def test_heating_control_caps_the_valve_while_the_sensor_is_quiet(

@@ -27,9 +27,8 @@ function upgradeProperties(el, names) {
 const REFRESH_MS = 60_000;
 
 const BLOCKED = {
-  learn_only: "Learn only",
+  learn_only: "Only recording",
   control_stopped: "Stopped after an outside change; press Heat or Off",
-  seance_running: "Paused for the séance",
 };
 
 class ThermomancerCard extends HTMLElement {
@@ -107,7 +106,6 @@ class ThermomancerCard extends HTMLElement {
     }
     const r = room.readings || {};
     const c = room.control;
-    const m = room.model;
     const s = hist.series;
     const now = Date.now() / 1000;
     const bands = [
@@ -116,42 +114,30 @@ class ThermomancerCard extends HTMLElement {
       ...aircoBands(hist.doors),
       ...aircoBands(hist.showers),
     ];
-    const forecast = room.shadow.forecast_1h != null
-      ? { name: "Forecast", color: COLORS.predicted, t: [now, now + 3600, now + 10800], v: [r.room, room.shadow.forecast_1h, room.shadow.forecast_3h], dash: "4 3" }
-      : null;
     const svg = chart({
       width: 480,
       height: 150,
       start: now - 86400,
-      end: forecast ? now + 10800 : now,
+      end: now,
       bands,
-      lines: [{ t: now }],
       series: [
         { name: "Room", color: COLORS.room, t: s.t, v: s.room, width: 2 },
         { name: "Radiator", color: COLORS.radiator, t: s.t, v: s.radiator, width: 1 },
         { name: "Valve", color: COLORS.valve, t: s.t, v: s.valve, axis: "right", width: 1 },
-        ...(forecast ? [forecast] : []),
       ],
       rightRange: [0, 100],
     });
     let status;
-    if (room.seance.planned) {
-      status = `Séance planned from ${new Date(room.seance.start).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
-    } else if (room.seance.phase !== "off") {
-      status = `Séance: ${room.seance.phase}${room.seance.valve != null ? `, valve ${room.seance.valve}%` : ""}`;
-    } else if (c.active) {
-      status = `Heating by ${c.controller === "planner" ? "plan" : "PI"}, valve ${fmt(c.valve, 0, "%")}`;
+    if (c.active) {
+      status = c.safety_rule === "airco_cooling"
+        ? "Radiator shut while the airco cools"
+        : `${c.preheating ? "Preheating" : "Heating"}, valve ${fmt(c.valve, 0, "%")}`;
     } else if (c.hvac_on) {
       status = BLOCKED[c.blocked] || "Waiting";
     } else {
       status = "Off";
     }
-    const chips = [
-      m ? `Confidence ${m.confidence}%` : "Not learned yet",
-      room.shadow.week.scored_3h ? `Shadow ±${fmt(room.shadow.week.rmse_3h, 2)} °C` : null,
-      m && m.warmup_minutes != null ? `Warm-up ${m.warmup_minutes} min` : null,
-      ...room.issues.map((i) => `⚠ ${i.replace(/_/g, " ")}`),
-    ].filter(Boolean);
+    const chips = room.issues.map((i) => `⚠ ${i.replace(/_/g, " ")}`);
     root.innerHTML = `
       <style>
         ${CHART_CSS}
@@ -184,7 +170,7 @@ if (!customElements.get("thermomancer-card")) {
   window.customCards.push({
     type: "thermomancer-card",
     name: "Thermomancer room",
-    description: "A room's temperature, forecast, séance and control status.",
+    description: "A room's temperature, radiator and valve over the last day.",
     preview: true,
   });
 }

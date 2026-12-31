@@ -3,27 +3,23 @@
     "step": {
       "user": {
         "title": "Thermomancer",
-        "description": "Stel Thermomancer in, de zelflerende thermostaat. Na de installatie voeg je kamers toe.",
+        "description": "Stel Thermomancer in, de thermostaat voor meerdere kamers. Na de installatie voeg je kamers toe.",
         "data": {
           "outdoor_sensor": "Buitentemperatuursensor",
-          "keep_days": "Metingen bewaren",
-          "supply_sensor": "Aanvoerwatertemperatuur (leidingvoeler)"
+          "keep_days": "Metingen bewaren"
         },
         "data_description": {
-          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten (seancemetingen na een jaar) en hierna verwijderd. Het model leest alleen de laatste 60 dagen.",
-          "supply_sensor": "Optioneel. Een temperatuurvoeler op de inkomende warmwaterleiding van een radiator. Daarmee weet het model hoe warm het water van het gebouw is, in plaats van dat af te leiden uit de buitentemperatuur en het tijdstip. Eén voeler voor het hele huis is genoeg."
+          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten en hierna verwijderd."
         }
       },
       "reconfigure": {
         "title": "Thermomancer-instellingen",
         "data": {
           "outdoor_sensor": "Buitentemperatuursensor",
-          "keep_days": "Metingen bewaren",
-          "supply_sensor": "Aanvoerwatertemperatuur (leidingvoeler)"
+          "keep_days": "Metingen bewaren"
         },
         "data_description": {
-          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten (seancemetingen na een jaar) en hierna verwijderd. Het model leest alleen de laatste 60 dagen.",
-          "supply_sensor": "Optioneel. Een temperatuurvoeler op de inkomende warmwaterleiding van een radiator. Daarmee weet het model hoe warm het water van het gebouw is, in plaats van dat af te leiden uit de buitentemperatuur en het tijdstip. Eén voeler voor het hele huis is genoeg."
+          "keep_days": "Metingen ouder dan drie maanden worden samengevoegd tot één rij per 5 minuten en hierna verwijderd."
         }
       }
     },
@@ -41,7 +37,7 @@
       "step": {
         "user": {
           "title": "Kamer",
-          "description": "Thermomancer legt deze kamer elke minuut vast en verwarmt hem op basis van de kamersensor, tenzij je Alleen leren kiest.",
+          "description": "Thermomancer legt deze kamer elke minuut vast en verwarmt hem op basis van de kamersensor, tenzij je Alleen meten kiest.",
           "data": {
             "name": "Naam",
             "temperature_sensor": "Temperatuursensor van de kamer",
@@ -58,40 +54,37 @@
             "window_detection": "Open raam herkennen aan temperatuurdaling",
             "comfort_min": "Nooit kouder dan",
             "comfort_max": "Nooit warmer dan",
-            "return_temperature": "Temperatuur als je terug bent",
-            "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen",
             "comfort_temperature": "Comforttemperatuur",
             "eco_temperature": "Ecotemperatuur",
             "use_schedule": "Een schema volgen",
-            "use_model": "Het geleerde model gebruiken",
+            "preheat_minutes": "Eerder beginnen met verwarmen voor het schema",
             "warn_unreachable": "Waarschuwen als het doel niet gehaald wordt",
-            "learn_only": "Alleen leren",
+            "learn_only": "Alleen meten",
             "inside_doors": "Sensoren binnendeuren",
             "humidity_sensor": "Vochtigheidssensor (voor douchen)"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
-            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg om te gebruiken wat de openingstest van een seance gemeten heeft, of tot die tijd 12%. De regeling en het model gebruiken dit allebei.",
-            "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
-            "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. Thermomancer neemt hem alleen op en leert zijn effect; hij schakelt hem nooit.",
+            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg voor de standaard 12%. Schiet een kamer door bij kleine openingen, verlaag het dan; blijft hij koud tot de klep ver open staat, verhoog het dan.",
+            "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Zolang ze aan staan verwarmt de radiator minder: 25% minder per kW, hooguit 30% minder.",
+            "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. De radiator blijft dicht zolang de airco koelt. Thermomancer schakelt de airco zelf nooit.",
             "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
-            "airco_power": "Elektrisch vermogen van de airco. Het model leert het effect per kilowatt.",
-            "airco_defrost": "Aan zolang het toestel ontdooit. Die minuten tellen niet mee bij het leren.",
-            "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
+            "airco_power": "Elektrisch vermogen van de airco. Wordt vastgelegd, en laat zonder compressorfrequentie zien of hij draait.",
+            "airco_defrost": "Aan zolang het toestel ontdooit. Wordt vastgelegd bij de kamer.",
             "eco_temperature": "De Eco-voorinstelling, en met een schema wanneer dat eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
             "use_schedule": "Uit (standaard): de thermostaat houdt de temperatuur die je instelt vast, dag en nacht, tot je hem verandert. Aan: hij volgt het weekschema van de kamer (in te stellen met de actie thermomancer.set_schedule; comfort vanaf 07:00 en eco vanaf 23:00 zolang je er geen instelt), en een temperatuur die je instelt geldt tot de volgende wissel in het schema.",
-            "use_model": "Aan (standaard): zodra het model van de kamer zich bewezen heeft, plant de verwarming er vooruit mee en bepaalt het wanneer het opwarmen begint, en de regeling gebruikt de klepcurve die het geleerd heeft. Uit: de verwarming gebruikt altijd de eenvoudige regelaar met een standaard klepcurve. Het model wordt nog wel geleerd en getoond, maar stuurt de radiator nooit, en Thermomancer stelt geen seances voor en waarschuwt niet voor afwijkingen. Handig voor een radiator die het model slecht ziet, bijvoorbeeld als de TRV er niet op zit.",
+            "preheat_minutes": "Hoeveel minuten voordat het schema naar een warmere temperatuur gaat de kamer daarvoor begint te verwarmen. 0 (standaard) begint op de ingestelde tijd. Werkt alleen met Een schema volgen.",
             "warn_unreachable": "Aan (standaard): je krijgt een melding en een reparatie-item als de klep 3 uur helemaal open staat en de kamer nog steeds meer dan 0,3 °C onder het doel zit. Uit: geen waarschuwing voor deze kamer. De verwarming werkt in beide gevallen hetzelfde. Handig voor een kamer waarvan de radiator het ingestelde doel vaak niet haalt.",
             "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
-            "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
-            "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; het model leert hoeveel warmte die kost.",
-            "humidity_sensor": "In een badkamer: een plotselinge stijging van de luchtvochtigheid betekent dat er gedoucht wordt, wat het model als warmtebron meetelt."
+            "learn_only": "Thermomancer meet deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
+            "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; tot 15 minuten nadat er een opengaat, telt een plotselinge temperatuurdaling niet als open raam.",
+            "humidity_sensor": "In een badkamer: een plotselinge stijging van de luchtvochtigheid betekent dat er gedoucht wordt. De temperatuurdaling daarna telt niet als open raam."
           }
         },
         "reconfigure": {
           "title": "Kamer wijzigen",
-          "description": "Thermomancer legt deze kamer elke minuut vast en verwarmt hem op basis van de kamersensor, tenzij je Alleen leren kiest.",
+          "description": "Thermomancer legt deze kamer elke minuut vast en verwarmt hem op basis van de kamersensor, tenzij je Alleen meten kiest.",
           "data": {
             "name": "Naam",
             "temperature_sensor": "Temperatuursensor van de kamer",
@@ -108,41 +101,37 @@
             "window_detection": "Open raam herkennen aan temperatuurdaling",
             "comfort_min": "Nooit kouder dan",
             "comfort_max": "Nooit warmer dan",
-            "return_temperature": "Temperatuur als je terug bent",
-            "recovery_lead_minutes": "Zoveel minuten voor je terugkomt beginnen met opwarmen",
             "comfort_temperature": "Comforttemperatuur",
             "eco_temperature": "Ecotemperatuur",
             "use_schedule": "Een schema volgen",
-            "use_model": "Het geleerde model gebruiken",
+            "preheat_minutes": "Eerder beginnen met verwarmen voor het schema",
             "warn_unreachable": "Waarschuwen als het doel niet gehaald wordt",
-            "learn_only": "Alleen leren",
+            "learn_only": "Alleen meten",
             "inside_doors": "Sensoren binnendeuren",
             "humidity_sensor": "Vochtigheidssensor (voor douchen)"
           },
           "data_description": {
             "valve_opening": "De number-entiteit die bepaalt hoe ver de klep opent, bijvoorbeeld bij een Sonoff TRVZB.",
             "valve_closing": "Optioneel, maar aangeraden. Daarmee zet Thermomancer de TRV op 7 °C en de openingsgraad op 100%, en stuurt hij de klep met de sluitgraad, zodat de TRV nog tegen vorst beschermt als Home Assistant stopt.",
-            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg om te gebruiken wat de openingstest van een seance gemeten heeft, of tot die tijd 12%. De regeling en het model gebruiken dit allebei.",
-            "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Hun vermogen wordt opgeslagen zodat het model hun effect leert.",
-            "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. Thermomancer neemt hem alleen op en leert zijn effect; hij schakelt hem nooit.",
+            "valve_dead_band": "Optioneel. Hoe ver de klep van deze radiator open moet voordat er warmte doorkomt. Laat leeg voor de standaard 12%. Schiet een kamer door bij kleine openingen, verlaag het dan; blijft hij koud tot de klep ver open staat, verhoog het dan.",
+            "heat_sources": "Apparaten die de kamer verwarmen, zoals een pc. Zolang ze aan staan verwarmt de radiator minder: 25% minder per kW, hooguit 30% minder.",
+            "airco": "Optioneel. Een airco die deze kamer verwarmt of koelt. De radiator blijft dicht zolang de airco koelt. Thermomancer schakelt de airco zelf nooit.",
             "airco_frequency": "Laat zien of de compressor echt draait (alleen ventileren verwarmt of koelt niet).",
-            "airco_power": "Elektrisch vermogen van de airco. Het model leert het effect per kilowatt.",
-            "airco_defrost": "Aan zolang het toestel ontdooit. Die minuten tellen niet mee bij het leren.",
-            "recovery_lead_minutes": "Gebruikt totdat Thermomancer heeft geleerd hoe snel de kamer opwarmt. Daarna bepaalt het zelf wanneer het opwarmen begint.",
+            "airco_power": "Elektrisch vermogen van de airco. Wordt vastgelegd, en laat zonder compressorfrequentie zien of hij draait.",
+            "airco_defrost": "Aan zolang het toestel ontdooit. Wordt vastgelegd bij de kamer.",
             "eco_temperature": "De Eco-voorinstelling, en met een schema wanneer dat eco aangeeft. 'Away' gebruikt 'Nooit kouder dan'.",
             "use_schedule": "Uit (standaard): de thermostaat houdt de temperatuur die je instelt vast, dag en nacht, tot je hem verandert. Aan: hij volgt het weekschema van de kamer (in te stellen met de actie thermomancer.set_schedule; comfort vanaf 07:00 en eco vanaf 23:00 zolang je er geen instelt), en een temperatuur die je instelt geldt tot de volgende wissel in het schema.",
-            "use_model": "Aan (standaard): zodra het model van de kamer zich bewezen heeft, plant de verwarming er vooruit mee en bepaalt het wanneer het opwarmen begint, en de regeling gebruikt de klepcurve die het geleerd heeft. Uit: de verwarming gebruikt altijd de eenvoudige regelaar met een standaard klepcurve. Het model wordt nog wel geleerd en getoond, maar stuurt de radiator nooit, en Thermomancer stelt geen seances voor en waarschuwt niet voor afwijkingen. Handig voor een radiator die het model slecht ziet, bijvoorbeeld als de TRV er niet op zit.",
+            "preheat_minutes": "Hoeveel minuten voordat het schema naar een warmere temperatuur gaat de kamer daarvoor begint te verwarmen. 0 (standaard) begint op de ingestelde tijd. Werkt alleen met Een schema volgen.",
             "warn_unreachable": "Aan (standaard): je krijgt een melding en een reparatie-item als de klep 3 uur helemaal open staat en de kamer nog steeds meer dan 0,3 °C onder het doel zit. Uit: geen waarschuwing voor deze kamer. De verwarming werkt in beide gevallen hetzelfde. Handig voor een kamer waarvan de radiator het ingestelde doel vaak niet haalt.",
             "window_detection": "Behandel een daling van 0,5 °C binnen 6 minuten als een open raam en sluit de klep, tot de temperatuur weer stijgt (hooguit 45 minuten). Werkt naast raamsensoren.",
-            "learn_only": "Thermomancer meet en leert deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Begint met een eenvoudige PI-regelaar en schakelt over op voorspellend plannen zodra het model van de kamer een week schaduwmodus heeft doorstaan. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
-            "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; het model leert hoeveel warmte die kost.",
-            "humidity_sensor": "In een badkamer: een plotselinge stijging van de luchtvochtigheid betekent dat er gedoucht wordt, wat het model als warmtebron meetelt."
+            "learn_only": "Thermomancer meet deze kamer maar komt niet aan de TRV, die op zijn eigen thermostaat blijft werken. Uit (standaard): Thermomancer verwarmt de kamer op basis van de kamersensor. Uit op de thermostaat houdt de kamer op Nooit kouder dan; de TRV wordt nooit uitgezet.",
+            "inside_doors": "Deuren naar andere ruimtes, zoals de gang. Een open binnendeur stopt de verwarming niet; tot 15 minuten nadat er een opengaat, telt een plotselinge temperatuurdaling niet als open raam.",
+            "humidity_sensor": "In een badkamer: een plotselinge stijging van de luchtvochtigheid betekent dat er gedoucht wordt. De temperatuurdaling daarna telt niet als open raam."
           }
         }
       },
       "error": {
         "comfort_band": "'Nooit kouder dan' moet lager zijn dan 'Nooit warmer dan'.",
-        "return_outside_band": "De terugkomsttemperatuur moet tussen de twee grenzen liggen.",
         "preset_outside_band": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen."
       },
       "abort": {
@@ -151,61 +140,9 @@
     }
   },
   "entity": {
-    "switch": {
-      "seance": {
-        "name": "Seance"
-      }
-    },
-    "datetime": {
-      "back_by": {
-        "name": "Seance terug om"
-      },
-      "seance_start": {
-        "name": "Seance start"
-      }
-    },
     "sensor": {
       "valve_position": {
         "name": "Klepstand"
-      },
-      "seance_phase": {
-        "name": "Seancefase",
-        "state": {
-          "off": "Uit",
-          "scheduled": "Gepland",
-          "experimenting": "Experimenteert",
-          "recovering": "Warmt op",
-          "finished": "Klaar"
-        }
-      },
-      "seance_minutes": {
-        "name": "Seancegegevens"
-      },
-      "model_confidence": {
-        "name": "Modelbetrouwbaarheid"
-      },
-      "heat_loss": {
-        "name": "Warmteverlies"
-      },
-      "cooling_time_constant": {
-        "name": "Afkoeltijdconstante"
-      },
-      "warmup_time": {
-        "name": "Opwarmtijd"
-      },
-      "forecast_1h": {
-        "name": "Verwachte temperatuur over 1 uur"
-      },
-      "forecast_3h": {
-        "name": "Verwachte temperatuur over 3 uur"
-      },
-      "shadow_error": {
-        "name": "Schaduwfout"
-      }
-    },
-    "button": {
-      "learn": {
-        "name": "Nu leren"
       }
     },
     "climate": {
@@ -224,50 +161,6 @@
           "description": "Een lijst met regels, elk met een tijd (UU:MM), een voorinstelling en eventueel de dagen waarop ze geldt (mon t/m sun)."
         }
       }
-    },
-    "reset_model": {
-      "name": "Model wissen",
-      "description": "Vergeet het geleerde model en de schaduwscores van een kamer en leer alleen nog van gegevens vanaf nu. Voor als de kamer blijvend veranderd is, zoals een nieuwe radiator of isolatie. De opnames blijven bewaard. Het verwarmen gaat door met de PI-regelaar tot het nieuwe model een week schaduwmodus heeft doorstaan."
-    },
-    "plan_seance": {
-      "name": "Seance plannen",
-      "description": "Laat een seance lopen terwijl je weg bent: de experimenten beginnen op de starttijd (nu als je die weglaat), en de kamer is op de eindtijd weer op temperatuur. Met een start in de toekomst staat de seance klaar en begint hij vanzelf, ook na een herstart.",
-      "fields": {
-        "start": {
-          "name": "Start",
-          "description": "Wanneer de experimenten beginnen. Weglaten om nu te beginnen."
-        },
-        "end": {
-          "name": "Terug om",
-          "description": "Wanneer je terug bent: de kamer is dan weer warm."
-        }
-      }
-    },
-    "cancel_seance": {
-      "name": "Seance annuleren",
-      "description": "Annuleer een geplande seance, of stop de lopende en geef de kamer terug."
-    },
-    "guide_seance": {
-      "name": "Seance sturen",
-      "description": "Kies zelf de klepstand van de lopende seance, voor beperkte tijd, in plaats van de eigen tests. Voor een assistent die elke stap op basis van de metingen kiest. De comfortgrenzen, een open raam en het opwarmen gaan altijd voor. Komt er niet op tijd een nieuwe opdracht, dan gaan de eigen tests van de seance verder.",
-      "fields": {
-        "valve": {
-          "name": "Klep",
-          "description": "Hoe ver de klep open moet, in procenten."
-        },
-        "hold_minutes": {
-          "name": "Vasthouden",
-          "description": "Hoe lang dit geldt, 5 tot 60 minuten, tenzij een nieuwe opdracht het vervangt."
-        },
-        "reason": {
-          "name": "Reden",
-          "description": "Waarom deze stap; te zien op het paneel en in het logboek."
-        }
-      }
-    },
-    "seance_status": {
-      "name": "Status van de seance",
-      "description": "Hoe de seance van een kamer ervoor staat: de grenzen, wat de klep nu bepaalt en de metingen van de laatste drie uur in stappen van 5 minuten. Verandert niets."
     }
   },
   "exceptions": {
@@ -276,36 +169,12 @@
     },
     "invalid_schedule": {
       "message": "Dit schema kan niet gebruikt worden: {error}."
-    },
-    "seance_not_planned": {
-      "message": "Die seance kan niet gepland worden: {error}."
-    },
-    "seance_not_guided": {
-      "message": "Die seance kan niet gestuurd worden: {error}."
     }
   },
   "issues": {
-    "model_drift": {
-      "title": "{room}: het kamermodel klopt niet meer",
-      "fix_flow": {
-        "step": {
-          "init": {
-            "title": "{room}: het kamermodel klopt niet meer",
-            "description": "De afgelopen dag zaten de voorspellingen van Thermomancer voor {room} op 3 uur gemiddeld {error} °C naast, meer dan de toegestane {threshold} °C. Er is iets veranderd: meubels, een raam op een kier, het seizoen. {room} wordt nu verwarmd door {controller}. Het model blijft elke nacht leren, en een seance helpt het sneller opnieuw te leren. Kies wat er moet gebeuren, of negeer dit; de melding verdwijnt vanzelf zodra de voorspellingen weer goed zijn.",
-            "menu_options": {
-              "back_to_pi": "Terug naar de PI-regelaar (de voorspellende planner komt terug na een nieuwe week goede voorspellingen)",
-              "reset_model": "Het model wissen en alleen leren van gegevens vanaf nu"
-            }
-          }
-        },
-        "abort": {
-          "room_gone": "Deze kamer bestaat niet meer."
-        }
-      }
-    },
     "sensor_stale": {
       "title": "{room}: kamertemperatuursensor meldt zich niet",
-      "description": "De temperatuursensor van {room} heeft al 3 uur niets gemeld of is niet beschikbaar. Seances stoppen en Thermomancer houdt de klep op 30% tot hij terug is. Controleer de batterij en verbinding van de sensor. Deze melding verdwijnt vanzelf."
+      "description": "De temperatuursensor van {room} heeft al 3 uur niets gemeld of is niet beschikbaar. Thermomancer houdt de klep op 30% tot hij terug is. Controleer de batterij en verbinding van de sensor. Deze melding verdwijnt vanzelf."
     },
     "trv_unavailable": {
       "title": "{room}: radiatorthermostaat niet beschikbaar",
@@ -361,7 +230,7 @@
     },
     "airco_defrost_stuck": {
       "title": "{room}: ontdooisensor van de airco blijft aan",
-      "description": "De ontdooisensor van de airco van {room} staat al {minutes} minuten aan. Ontdooistappen tellen niet mee bij het leren, dus een vastzittende sensor gooit de gegevens van de airco weg. Controleer de sensor. Deze melding verdwijnt vanzelf."
+      "description": "De ontdooisensor van de airco van {room} staat al {minutes} minuten aan. De metingen van de airco kunnen daardoor niet kloppen. Controleer de sensor. Deze melding verdwijnt vanzelf."
     },
     "target_out_of_reach": {
       "title": "{room} haalt de doeltemperatuur niet",

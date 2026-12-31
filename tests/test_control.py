@@ -2,28 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
-from unittest.mock import PropertyMock, patch
+from datetime import datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.thermomancer.controller import SAFE_VALVE
-from custom_components.thermomancer.model import fit_room
-from custom_components.thermomancer.room import Room
 
-from .test_learning import _fill
-from .test_model import simulate
-from .test_room import ROOM_DATA, assert_frost, setup, start, tick
+from .test_room import ROOM_DATA, assert_frost, setup, tick
 
 CLIMATE = "climate.woonkamer"
-
-
-@pytest.fixture
-def shadow_passed():
-    with patch.object(Room, "shadow_passed", new_callable=PropertyMock, return_value=True):
-        yield
 
 
 async def _heat(hass: HomeAssistant) -> None:
@@ -65,7 +55,7 @@ async def test_modes_without_control_touch_nothing(hass: HomeAssistant) -> None:
     assert home.calls == []
 
 
-async def test_control_starts_before_shadow_mode_passed(hass: HomeAssistant, freezer) -> None:
+async def test_control_starts_right_away(hass: HomeAssistant, freezer) -> None:
     _, _, home = await setup(hass, learn_only=False)
     assert hass.states.get("climate.trv").attributes["temperature"] == 7.0  # the frost backstop
     assert hass.states.get("number.valve_open").state == "100"
@@ -73,7 +63,6 @@ async def test_control_starts_before_shadow_mode_passed(hass: HomeAssistant, fre
     await tick(hass, freezer)
     state = hass.states.get(CLIMATE)
     assert state.attributes["control_active"] is True
-    assert state.attributes["controller"] == "pi"
     assert state.attributes["blocked_reason"] is None
     assert home.valve() > 0
 
@@ -145,25 +134,6 @@ async def test_turn_off_never_reaches_the_trv(hass: HomeAssistant) -> None:
     assert not any(c[2].get("hvac_mode") == "off" for c in home.calls)
 
 
-async def test_restore_turns_down_a_trv_that_was_off(hass: HomeAssistant, freezer) -> None:
-    _, _, home = await setup(hass)
-    hass.states.async_set(
-        "climate.trv",
-        "off",
-        {"current_temperature": 28.0, "temperature": 22, "min_temp": 4.0},
-    )
-    await start(hass)
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    trv = hass.states.get("climate.trv")
-    assert trv.state == "heat"
-    assert trv.attributes["temperature"] == 4.0
-    assert home.valve() == 25
-
-
-@pytest.mark.usefixtures("shadow_passed")
 async def test_safety_rules_win(hass: HomeAssistant, freezer) -> None:
     _, _, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
@@ -179,7 +149,6 @@ async def test_safety_rules_win(hass: HomeAssistant, freezer) -> None:
     assert hass.states.get(CLIMATE).attributes["safety_rule"] == "sensor_stale"
 
 
-@pytest.mark.usefixtures("shadow_passed")
 async def test_an_outside_change_is_put_right(hass: HomeAssistant, freezer) -> None:
     _, room_id, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
@@ -196,7 +165,6 @@ async def test_an_outside_change_is_put_right(hass: HomeAssistant, freezer) -> N
     assert f"thermomancer_{room_id}_control" in notes
 
 
-@pytest.mark.usefixtures("shadow_passed")
 async def test_repeated_outside_changes_stop_control(hass: HomeAssistant, freezer) -> None:
     _, room_id, _ = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
@@ -219,29 +187,6 @@ async def test_repeated_outside_changes_stop_control(hass: HomeAssistant, freeze
     assert hass.states.get(CLIMATE).attributes["control_active"] is True
 
 
-@pytest.mark.usefixtures("shadow_passed")
-async def test_seance_takes_precedence(hass: HomeAssistant, freezer) -> None:
-    _, _, home = await setup(hass, learn_only=False)
-    await _heat(hass)
-    await start(hass)
-    state = hass.states.get(CLIMATE)
-    assert state.state == "heat"
-    assert state.attributes["control_active"] is False
-    assert state.attributes["blocked_reason"] == "seance_running"
-
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    # Control picks up again, without letting go of the TRV in between.
-    assert hass.states.get(CLIMATE).attributes["control_active"] is True
-    assert not any(c[2].get("value") == 75 for c in home.calls)  # never handed back
-    entry = hass.config_entries.async_entries("thermomancer")[0]
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    assert_frost(hass)
-
-
-@pytest.mark.usefixtures("shadow_passed")
 async def test_control_survives_reload(hass: HomeAssistant, freezer) -> None:
     entry, _, home = await setup(hass, learn_only=False)
     await _heat(hass)
@@ -286,45 +231,6 @@ async def test_override_and_preset(hass: HomeAssistant) -> None:
     assert hass.states.get(CLIMATE).attributes["temperature"] == 18.0
 
 
-@pytest.mark.usefixtures("shadow_passed")
-async def test_planner_used_when_model_confident(hass: HomeAssistant, freezer) -> None:
-    entry, room_id, _ = await setup(hass, learn_only=False)
-    room = entry.runtime_data.rooms[room_id]
-    fit = fit_room(simulate(48, seed=3))
-    assert fit.confidence >= 60
-    room.model = fit
-    await _set_target(hass, 22.0)
-    await _heat(hass)
-    await tick(hass, freezer)
-    state = hass.states.get(CLIMATE)
-    assert state.attributes["controller"] == "planner"
-    assert len(state.attributes["planned_valve"]) == 12
-
-
-@pytest.mark.usefixtures("shadow_passed")
-async def test_the_pi_heats_when_the_model_expects_nothing_from_the_valve(
-    hass: HomeAssistant, freezer
-) -> None:
-    """All its heat in the outdoor term, and it's mild outside: the room still gets heat."""
-    entry, room_id, home = await setup(hass, learn_only=False)
-    room = entry.runtime_data.rooms[room_id]
-    fit = fit_room(simulate(48, seed=3))
-    fit.coefficients |= {"e": 0.0, "w": 4.0}
-    fit.default_outdoor = 5.0
-    assert fit.usable
-    room.model = fit
-    await _set_target(hass, 22.0)
-    await _heat(hass)
-    await tick(hass, freezer)
-    assert hass.states.get(CLIMATE).attributes["controller"] == "planner"
-    fit.default_outdoor = 14.9  # the model itself stays usable
-    with patch.object(type(fit), "valve_gain", return_value=-4.0):
-        await tick(hass, freezer, 6)
-    assert hass.states.get(CLIMATE).attributes["controller"] == "pi"
-    assert home.valve() > 0
-
-
-@pytest.mark.usefixtures("shadow_passed")
 async def test_detected_window_closes_the_valve(hass: HomeAssistant, freezer) -> None:
     _, _, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
@@ -343,7 +249,6 @@ async def test_detected_window_closes_the_valve(hass: HomeAssistant, freezer) ->
     assert home.valve() > 0
 
 
-@pytest.mark.usefixtures("shadow_passed")
 async def test_window_detection_can_be_switched_off(hass: HomeAssistant, freezer) -> None:
     await setup(hass, learn_only=False, window_detection=False)
     await _set_target(hass, 22.0)
@@ -352,74 +257,6 @@ async def test_window_detection_can_be_switched_off(hass: HomeAssistant, freezer
         hass.states.async_set("sensor.room_temp", temp, force_update=True)
         await tick(hass, freezer)
     assert hass.states.get(CLIMATE).attributes["safety_rule"] is None
-
-
-@pytest.mark.usefixtures("shadow_passed")
-async def test_reset_model(hass: HomeAssistant, freezer) -> None:
-    entry, room_id, _ = await setup(hass, learn_only=False)
-    room = entry.runtime_data.rooms[room_id]
-    await _heat(hass)
-    await tick(hass, freezer)
-    assert room.control_active
-    await _fill(hass, entry, room_id, 30)
-    await entry.runtime_data.learn(room)
-    assert room.model.status == "fitted"
-
-    await hass.services.async_call(
-        "thermomancer", "reset_model", {"entity_id": CLIMATE}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert room.model is None
-    assert room.learn_since > 0
-    assert room.control_active  # the PI controller doesn't need the model
-
-    await entry.runtime_data.learn(room)
-    assert room.model.status in ("no_data", "need_data")  # older rows ignored
-
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.runtime_data.rooms[room_id].learn_since == room.learn_since
-
-
-async def test_restore_waits_for_the_trv(hass: HomeAssistant, freezer) -> None:
-    """A restore while the TRV is offline (ZHA starting up) is kept and retried."""
-    entry, room_id, home = await setup(hass)
-    room = entry.runtime_data.rooms[room_id]
-    await start(hass)
-    trv = hass.states.get("climate.trv")
-    hass.states.async_set("climate.trv", "unavailable", trv.attributes)
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert room.owner is not None
-    assert room.restore_pending
-    await tick(hass, freezer, 2)
-    assert room.restore_pending
-
-    hass.states.async_set("climate.trv", "heat", trv.attributes)
-    await tick(hass, freezer)
-    assert not room.restore_pending
-    assert room.owner is None
-    assert home.valve() == 25
-    assert hass.states.get("climate.trv").attributes["temperature"] == 22
-
-
-async def test_restore_is_verified(hass: HomeAssistant, freezer) -> None:
-    """If the valve doesn't take the old value, the snapshot is kept and retried."""
-    entry, room_id, home = await setup(hass)
-    room = entry.runtime_data.rooms[room_id]
-    await start(hass)
-    home.drop_writes = True
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert room.restore_pending
-    home.drop_writes = False
-    await tick(hass, freezer)
-    assert room.owner is None
-    assert home.valve() == 25
 
 
 async def test_heating_is_on_by_default(hass: HomeAssistant) -> None:
@@ -448,20 +285,6 @@ async def test_a_new_target_acts_right_away(hass: HomeAssistant, freezer) -> Non
     assert home.valve() == 100
 
 
-async def test_heating_control_minutes_are_learning_data(hass: HomeAssistant, freezer) -> None:
-    """While control holds the valve, it is recorded and scored as a known valve."""
-    entry, room_id, _ = await setup(hass, learn_only=False)
-    room = entry.runtime_data.rooms[room_id]
-    await _set_target(hass, 24.0)
-    # Eleven minutes always close at least one full 5-minute step, wherever we start.
-    await tick(hass, freezer, 11)
-    assert room.control_active
-    steps = [s for s in room.shadow.buffer if s.u is not None]
-    assert steps, "shadow scoring should see the valve heating control wrote"
-    # A step averages its minutes, so it lies within what the valve did.
-    assert 0 <= steps[-1].u <= 1
-
-
 async def _controlling(hass: HomeAssistant, freezer):
     entry, room_id, home = await setup(hass, learn_only=False)
     await _set_target(hass, 22.0)
@@ -471,7 +294,7 @@ async def _controlling(hass: HomeAssistant, freezer):
 
 
 async def test_the_closing_degree_drives_the_valve(hass: HomeAssistant, freezer) -> None:
-    """TRV at 7 °C, opening at 100: the valve sits at 100 - closing, and that's what's learned."""
+    """TRV at 7 °C, opening at 100: the valve sits at 100 - closing, and that's what's recorded."""
     room, home = await _controlling(hass, freezer)
     trv = hass.states.get("climate.trv")
     assert trv.attributes["temperature"] == 7.0
@@ -553,7 +376,6 @@ async def test_valve_position_is_unknown_while_the_trv_regulates(hass: HomeAssis
 
 async def test_without_a_schedule_the_set_temperature_holds(hass: HomeAssistant) -> None:
     """The default: no schedule. What you set stays, also across 23:00 and 07:00."""
-    from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
 
@@ -583,70 +405,6 @@ async def test_without_a_schedule_the_set_temperature_holds(hass: HomeAssistant)
         )
 
 
-async def test_an_update_keeps_the_temperature_a_room_had(
-    hass: HomeAssistant, hass_storage
-) -> None:
-    """Rooms from before 0.10.5 stop following the schedule and keep their temperature."""
-    from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-    from custom_components.thermomancer.const import DOMAIN, SUBENTRY_ROOM
-
-    from .test_room import FakeHome
-
-    FakeHome(hass)
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Thermomancer",
-        minor_version=2,
-        data={"outdoor_sensor": "sensor.outdoor"},
-        subentries_data=[
-            {
-                "data": ROOM_DATA | {"learn_only": False},
-                "subentry_type": SUBENTRY_ROOM,
-                "title": "Woonkamer",
-            }
-        ],
-    )
-    entry.add_to_hass(hass)
-    room_id = next(iter(entry.subentries))
-    until = dt_util.now() + timedelta(hours=5)
-    hass_storage[f"{DOMAIN}.{entry.entry_id}.state"] = {
-        "version": 1,
-        "key": f"{DOMAIN}.{entry.entry_id}.state",
-        "data": {
-            room_id: {
-                "format": 2,
-                "hvac_on": True,
-                "override_target": 23.0,
-                "override_until": until.isoformat(),
-            }
-        },
-    }
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    room = entry.runtime_data.rooms[room_id]
-    assert room.hold_target == 23.0
-    assert room.target_at(until + timedelta(hours=10)) == 23.0
-
-
-@pytest.mark.usefixtures("shadow_passed")
-async def test_a_room_without_the_model_keeps_to_the_pi(hass: HomeAssistant, freezer) -> None:
-    from custom_components.thermomancer.controller import DEFAULT_CURVE_N
-
-    entry, room_id, _ = await setup(hass, learn_only=False, use_model=False)
-    room = entry.runtime_data.rooms[room_id]
-    fit = fit_room(simulate(48, seed=3))
-    assert fit.confidence >= 60
-    room.model = fit
-    await _set_target(hass, 22.0)
-    await _heat(hass)
-    await tick(hass, freezer)
-    assert hass.states.get(CLIMATE).attributes["controller"] == "pi"
-    assert room.curve_n == DEFAULT_CURVE_N
-    assert room.learned_recovery_lead is None
-
-
 async def test_the_panel_can_say_why_the_valve_is_shut(hass: HomeAssistant, freezer) -> None:
     """An oven running takes off at most 30%: half a degree short waits, two degrees heat."""
     from custom_components.thermomancer.websocket_api import room_summary
@@ -657,7 +415,7 @@ async def test_the_panel_can_say_why_the_valve_is_shut(hass: HomeAssistant, free
     hass.states.async_set("sensor.pc_power", "1600")
     await tick(hass, freezer, 5)
     why = room_summary(hass, room)["control"]["why"]
-    assert why["by"] == "control" and why["controller"] == "pi"
+    assert why["by"] == "control"
     assert why["pi"]["other_kw"] == 1.6
     assert why["pi"]["other_heat"] == -30.0  # 1.6 kW x 25% = 40%, capped at 30%
     assert why["pi"]["gap"] == 20.0
@@ -669,13 +427,72 @@ async def test_the_panel_can_say_why_the_valve_is_shut(hass: HomeAssistant, free
     assert home.valve() > 12
 
 
-async def test_a_seance_says_which_test_it_runs(hass: HomeAssistant, freezer) -> None:
-    from custom_components.thermomancer.websocket_api import room_summary
-
-    entry, room_id, _ = await setup(hass)
-    room = entry.runtime_data.rooms[room_id]
-    await start(hass, hours=11)
+async def test_letting_go_waits_for_the_trv(hass: HomeAssistant, freezer) -> None:
+    """A hand-back while the TRV is offline (ZHA starting up) is kept and retried."""
+    room, _ = await _controlling(hass, freezer)
+    trv = hass.states.get("climate.trv")
+    hass.states.async_set("climate.trv", "unavailable", trv.attributes)
+    await room.async_stop_control("test")
+    assert room.owner is not None and room.restore_pending
     await tick(hass, freezer, 2)
-    why = room_summary(hass, room)["control"]["why"]
-    assert why["by"] == "seance"
-    assert why["test"] in ("opening", "cooldown")
+    assert room.restore_pending
+    hass.states.async_set("climate.trv", "heat", trv.attributes)
+    await tick(hass, freezer)
+    assert not room.restore_pending
+    assert room.owner is None
+    assert_frost(hass)
+
+
+async def test_letting_go_is_verified(hass: HomeAssistant, freezer) -> None:
+    """If the valve doesn't take the hand-back, it is retried until it does."""
+    room, home = await _controlling(hass, freezer)
+    home.drop_writes = True
+    await room.async_stop_control("test")
+    assert room.restore_pending
+    home.drop_writes = False
+    await tick(hass, freezer)
+    assert room.owner is None
+    assert_frost(hass)
+
+
+async def _preheating_room(hass: HomeAssistant, freezer, minutes: int):
+    freezer.move_to("2026-12-14 04:00:00+01:00")
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    entry, room_id, home = await setup(
+        hass, learn_only=False, use_schedule=True, preheat_minutes=minutes
+    )
+    hass.states.async_set("sensor.room_temp", "18.5")
+    return entry.runtime_data.rooms[room_id], home
+
+
+async def test_preheating_starts_a_fixed_time_before_the_schedule(
+    hass: HomeAssistant, freezer
+) -> None:
+    """Eco 18 °C at night, comfort 21 °C from 07:00: heating for it starts at 05:00."""
+    room, home = await _preheating_room(hass, freezer, 120)
+    await tick(hass, freezer, 58)  # 04:58
+    assert home.valve() == 0
+    assert not room.preheating
+    await tick(hass, freezer, 7)  # 05:05
+    state = hass.states.get(CLIMATE)
+    assert room.preheating and state.attributes["preheating"] is True
+    assert state.attributes["temperature"] == 18.0  # the schedule's own target still shows
+    assert home.valve() > 0
+    assert room.why["target"] == 21.0
+    # Off means off: no preheating.
+    await hass.services.async_call(
+        "climate", "set_hvac_mode", {"entity_id": CLIMATE, "hvac_mode": "off"}, blocking=True
+    )
+    assert not room.preheating and home.valve() == 0
+
+
+async def test_no_preheating_unless_asked(hass: HomeAssistant, freezer) -> None:
+    room, home = await _preheating_room(hass, freezer, 0)
+    await tick(hass, freezer, 170)  # 06:50
+    assert home.valve() == 0 and not room.preheating
+
+
+async def test_a_colder_change_is_not_brought_forward(hass: HomeAssistant, freezer) -> None:
+    room, _ = await _preheating_room(hass, freezer, 120)
+    evening = datetime.fromisoformat("2026-12-14T22:00:00+01:00")  # eco from 23:00
+    assert room.heating_target(evening) == 21.0

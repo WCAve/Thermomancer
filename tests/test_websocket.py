@@ -7,8 +7,19 @@ from unittest.mock import patch
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .test_learning import _fill
+from custom_components.thermomancer.store import Sample
+
 from .test_room import setup, tick
+
+
+async def _fill(hass: HomeAssistant, entry, room_id: str, hours: float) -> None:
+    """Put minutes from a séance, as versions before 1.0 recorded them, into the store."""
+    now = dt_util.now().timestamp()
+    samples = [
+        Sample(room_id, now - 60 * i, 20.0, 25.0, 5.0, 30.0, 150.0, False, "seance_experimenting")
+        for i in range(int(hours * 60), 0, -1)
+    ]
+    await hass.async_add_executor_job(entry.runtime_data.store.add, samples)
 
 
 async def test_rooms_and_history(
@@ -16,7 +27,6 @@ async def test_rooms_and_history(
 ) -> None:
     entry, room_id, _ = await setup(hass)
     await _fill(hass, entry, room_id, 30)
-    await entry.runtime_data.learn(entry.runtime_data.rooms[room_id])
     await tick(hass, freezer, 70)
     # A token made before the clock moved has expired: log in with a fresh one.
     refresh = await hass.auth.async_create_refresh_token(hass_admin_user, "https://example.com/")
@@ -28,9 +38,9 @@ async def test_rooms_and_history(
     (room,) = msg["result"]["rooms"]
     assert room["name"] == "Woonkamer"
     assert room["entities"]["climate"] == "climate.woonkamer"
-    assert room["entities"]["seance"] == "switch.woonkamer_seance"
-    assert room["model"]["usable"] is True
-    assert set(room["model"]["confidence_parts"]) == {"accuracy", "skill", "volume"}
+    assert room["entities"]["valve"] == "sensor.woonkamer_valve_position"
+    assert room["control"]["dead_band"] == 12
+    assert room["control"]["preheat_minutes"] == 0
     assert room["samples"] >= 30 * 60
     assert room["control"]["blocked"] == "learn_only"
     assert msg["result"]["database"]["bytes"] > 0
@@ -44,7 +54,6 @@ async def test_rooms_and_history(
     assert hist["bucket"] == 240
     assert len(hist["series"]["t"]) > 100
     assert hist["segments"][0]["mode"] == "seance_experimenting"
-    assert hist["shadow"], "shadow replays from the last ticks"
     assert hist["airco"] == []
     assert room["readings"]["airco"] is None
 

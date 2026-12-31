@@ -12,25 +12,22 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.thermomancer.const import DOMAIN, NAME, SUBENTRY_ROOM
 
-from .test_room import ROOM_DATA, FakeHome, assert_frost, setup, start
+from .test_room import ROOM_DATA, FakeHome, assert_frost, setup
 
 
-async def test_unloading_during_a_seance_leaves_frost_protection(hass: HomeAssistant) -> None:
+async def test_unloading_leaves_frost_protection(hass: HomeAssistant) -> None:
     """Heating control mustn't take the TRV again while Thermomancer unloads."""
     entry, room_id, _ = await setup(hass, learn_only=False)
     room = entry.runtime_data.rooms[room_id]
-    await start(hass)
-    assert room.owner == "seance"
+    assert room.owner == "control"
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert room.owner is None
     assert_frost(hass)
-    assert room.seance_resume  # a reload picks the séance up again
 
 
-async def test_deleting_during_a_seance_leaves_frost_protection(hass: HomeAssistant) -> None:
+async def test_deleting_leaves_frost_protection(hass: HomeAssistant) -> None:
     entry, _, _ = await setup(hass, learn_only=False)
-    await start(hass)
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert_frost(hass)
@@ -56,32 +53,6 @@ async def test_no_valve_write_after_letting_go(hass: HomeAssistant, freezer) -> 
     gate.set()
     await task
     assert_frost(hass)
-
-
-async def test_a_seance_takes_the_trv_from_control_without_letting_go(
-    hass: HomeAssistant,
-) -> None:
-    _, _, home = await setup(hass, learn_only=False)
-    home.calls.clear()
-    await start(hass)
-    # No hand-back writes (frost protection or the old settings) in between.
-    assert not any(c[2].get("value") in (25, 75) for c in home.calls)
-    assert not any(c[2].get("temperature") == 22 for c in home.calls)
-    assert hass.states.get("switch.woonkamer_seance").state == "on"
-
-
-async def test_a_seance_starts_while_a_tick_runs(hass: HomeAssistant, freezer) -> None:
-    """Starting a séance waits for the minute tick instead of racing it."""
-    entry, room_id, _ = await setup(hass, learn_only=False)
-    room = entry.runtime_data.rooms[room_id]
-    back_by = dt_util.now() + timedelta(hours=8)
-    room.back_by = back_by
-    async with room._busy:
-        starting = hass.async_create_task(room.async_start_seance())
-        await asyncio.sleep(0)
-        assert not room.seance_active  # waits for the lock
-    assert await starting
-    assert room.owner == "seance"
 
 
 async def test_old_saved_state_is_read(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:

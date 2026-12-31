@@ -1,19 +1,13 @@
-"""Heating control details: the PI's memory, safety rules, forecasts, window detection."""
+"""Heating control details: the PI's memory, safety rules, window detection."""
 
 from __future__ import annotations
 
-from unittest.mock import PropertyMock, patch
-
-import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.thermomancer.controller import PIController, forecast_pi
-from custom_components.thermomancer.model import fit_room
-from custom_components.thermomancer.room import Room
+from custom_components.thermomancer.controller import PIController
 
 from .test_airco_ha import AIRCO, _airco
 from .test_control import CLIMATE, _set_target
-from .test_model import simulate
 from .test_room import setup, tick
 
 
@@ -66,30 +60,6 @@ def test_the_pi_closes_a_lasting_gap_within_hours() -> None:
     # Twice as fast as before 0.9, which still sat 0.3 °C short after four hours.
     assert _shortfall_after(PIController(), 4) < 0.6 * _shortfall_after(PIController(ki=8.0), 4)
     assert _shortfall_after(PIController(), 12) > -0.1  # and no overshoot
-
-
-def test_the_pi_forecast_follows_the_target() -> None:
-    fit = fit_room(simulate(48, seed=3))
-    path = forecast_pi(fit, PIController(), 18.0, 18.0, 5.0, 0.0, [21.0] * 36)
-    assert len(path) == 36
-    held = forecast_pi(fit, PIController(kp=0.0, ki=0.0), 18.0, 18.0, 5.0, 0.0, [21.0] * 36)
-    assert path[-1] > held[-1] + 1.0  # heating towards 21 °C, not holding the valve
-
-
-@pytest.mark.usefixtures("enable_custom_integrations")
-async def test_forecast_sensors_follow_heating_control(hass: HomeAssistant, freezer) -> None:
-    # A fixed time of day, away from the nightly relearn (which replaces the model).
-    freezer.move_to("2026-12-14 08:00:00+01:00")
-    entry, room_id, _ = await setup(hass, learn_only=False)
-    room = entry.runtime_data.rooms[room_id]
-    # Let the startup learning finish first, or it can replace this model mid-test.
-    await hass.async_block_till_done(wait_background_tasks=True)
-    room.model = fit_room(simulate(48, seed=3))
-    await _set_target(hass, 24.0)
-    with patch.object(Room, "shadow_passed", new_callable=PropertyMock, return_value=False):
-        await tick(hass, freezer, 11)
-    assert room.forecast_3h is not None
-    assert room.forecast_3h > 21.0  # heating towards 24 °C
 
 
 async def test_window_detection_pauses_while_the_airco_runs(hass: HomeAssistant, freezer) -> None:
@@ -153,26 +123,6 @@ async def test_the_out_of_reach_warning_can_be_switched_off(hass: HomeAssistant,
     assert notification not in hass.data["persistent_notification"]
 
 
-async def test_the_dead_band_can_be_set_by_hand(hass: HomeAssistant) -> None:
-    """The room's setting goes before the measured dead band; without it, nothing changes."""
-    entry, room_id, _ = await setup(hass, learn_only=False)
-    room = entry.runtime_data.rooms[room_id]
-    assert (room.dead_band, room.model_dead_band) == (12.0, 0.0)
-    room.opening_found, room.valve_dead_band = True, 20.0
-    assert (room.dead_band, room.model_dead_band) == (20.0, 20.0)
-
-
-async def test_a_set_dead_band_goes_before_the_measured_one(hass: HomeAssistant) -> None:
-    entry, room_id, _ = await setup(hass, learn_only=False, valve_dead_band=18)
-    room = entry.runtime_data.rooms[room_id]
-    assert (room.dead_band, room.model_dead_band) == (18.0, 18.0)
-    room.opening_found, room.valve_dead_band = True, 20.0
-    assert (room.dead_band, room.model_dead_band) == (18.0, 18.0)
-    assert room.valve_for(1) == 19
-    assert room.valve_for(0) == 0
-    assert room.valve_for(100) == 100
-
-
 def test_the_room_form_offers_the_out_of_reach_warning() -> None:
     """On for new rooms and rooms from before the option; a room's Off is kept."""
     from custom_components.thermomancer.config_flow import _room_schema
@@ -185,19 +135,56 @@ def test_the_room_form_offers_the_out_of_reach_warning() -> None:
     assert default({"warn_unreachable": False}) is False
 
 
-async def test_the_correction_waits_for_a_steady_target(hass: HomeAssistant, freezer) -> None:
-    from datetime import timedelta
-
-    from homeassistant.util import dt as dt_util
-
-    entry, room_id, _ = await setup(hass, learn_only=False)
+async def test_the_dead_band_is_a_setting(hass: HomeAssistant) -> None:
+    entry, room_id, _ = await setup(hass, learn_only=False, valve_dead_band=18)
     room = entry.runtime_data.rooms[room_id]
-    now = dt_util.now()
-    for k in range(24):
-        room.shadow.errors.append((now.timestamp() - 300 * k, 12, 21.0, 20.8, 21.0))
-    assert room._correction(now) is None  # the target was only just seen
-    later = now + timedelta(hours=2, minutes=1)
-    for k in range(24):
-        room.shadow.errors.append((later.timestamp() - 300 * k, 12, 21.0, 20.8, 21.0))
-    if room.target_at(later) == room.target_at(now):
-        assert room._correction(later) == pytest.approx(-0.2)
+    assert room.dead_band == 18.0
+    assert room.valve_for(1) == 19
+    assert room.valve_for(0) == 0
+    assert room.valve_for(100) == 100
+
+
+async def test_the_standard_dead_band(hass: HomeAssistant) -> None:
+    entry, room_id, _ = await setup(hass, learn_only=False)
+    assert entry.runtime_data.rooms[room_id].dead_band == 12.0
+
+
+async def test_the_radiator_is_shut_while_the_airco_cools(hass: HomeAssistant, freezer) -> None:
+    """Also with the thermostat Off, when it would hold the room's lowest temperature."""
+    entry, room_id, home = await setup(hass, learn_only=False, **AIRCO)
+    room = entry.runtime_data.rooms[room_id]
+    _airco(hass, "off", "0", "3")
+    await _set_target(hass, 22.0)
+    await tick(hass, freezer)
+    assert home.valve() > 0
+    before = room.pi_integral
+    _airco(hass, "cool", "40", "600")
+    await tick(hass, freezer, 30)
+    assert home.valve() == 0
+    assert hass.states.get(CLIMATE).attributes["safety_rule"] == "airco_cooling"
+    assert room.pi_integral == before  # nothing builds up meanwhile
+    await room.async_set_hvac(False)
+    hass.states.async_set("sensor.room_temp", "16.5")
+    await tick(hass, freezer, 6)
+    assert home.valve() == 0
+    # Frost protection still wins, and the radiator is back once the cooling stops.
+    hass.states.async_set("sensor.room_temp", "6.0")
+    await tick(hass, freezer)
+    assert home.valve() == 100
+    hass.states.async_set("sensor.room_temp", "16.5")
+    _airco(hass, "off", "0", "3")
+    await tick(hass, freezer)
+    assert home.valve() > 0
+
+
+async def test_a_heating_or_unknown_airco_does_not_stop_the_radiator(
+    hass: HomeAssistant, freezer
+) -> None:
+    _, _, home = await setup(hass, learn_only=False, **AIRCO)
+    await _set_target(hass, 22.0)
+    _airco(hass, "heat", "40", "600")
+    await tick(hass, freezer, 2)
+    assert home.valve() > 0
+    hass.states.async_set("climate.airco", "unavailable")
+    await tick(hass, freezer, 2)
+    assert home.valve() > 0

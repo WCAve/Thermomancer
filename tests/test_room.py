@@ -1,13 +1,13 @@
-"""Integration tests: a room with fake entities, through a full séance."""
+"""Integration tests: a room with fake entities."""
 
 from __future__ import annotations
 
 from datetime import timedelta
 from typing import Any
 
-import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -26,8 +26,6 @@ ROOM_DATA = {
     "window_sensors": ["binary_sensor.window"],
     "comfort_min": 17.0,
     "comfort_max": 24.0,
-    "return_temperature": 21.0,
-    "recovery_lead_minutes": 180,
 }
 
 
@@ -159,110 +157,7 @@ async def tick(hass: HomeAssistant, freezer, minutes: int = 1) -> None:
         await hass.async_block_till_done()
 
 
-async def start(hass: HomeAssistant, hours: float = 8) -> None:
-    back_by = dt_util.now() + timedelta(hours=hours)
-    await hass.services.async_call(
-        "datetime",
-        "set_value",
-        {"entity_id": "datetime.woonkamer_seance_back_by", "datetime": back_by},
-        blocking=True,
-    )
-    await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.woonkamer_seance"}, blocking=True
-    )
-    await hass.async_block_till_done()
-
-
-@pytest.mark.usefixtures("enable_custom_integrations")
-async def test_entities_created(hass: HomeAssistant) -> None:
-    await setup(hass)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    assert hass.states.get("sensor.woonkamer_seance_phase").state == "off"
-    assert hass.states.get("datetime.woonkamer_seance_back_by") is not None
-
-
-async def test_seance_needs_back_by(hass: HomeAssistant) -> None:
-    _, _, home = await setup(hass)
-    await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.woonkamer_seance"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    assert home.calls == []
-
-
-async def test_seance_takes_over_and_hands_back(hass: HomeAssistant) -> None:
-    _, _, home = await setup(hass)
-    await start(hass)
-
-    assert hass.states.get("switch.woonkamer_seance").state == "on"
-    assert hass.states.get("climate.trv").attributes["temperature"] == 7.0  # the frost backstop
-    assert hass.states.get("number.valve_open").state == "100"
-    assert hass.states.get("sensor.woonkamer_seance_phase").state == "experimenting"
-    # Opening and closing degrees move together.
-    v = home.valve()
-    assert float(hass.states.get("number.valve_close").state) == 100 - v
-
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    assert home.valve() == 25
-    assert float(hass.states.get("number.valve_close").state) == 75
-    assert hass.states.get("climate.trv").attributes["temperature"] == 22
-
-
-async def test_too_warm_closes_valve(hass: HomeAssistant, freezer) -> None:
-    _, _, home = await setup(hass)
-    await start(hass)
-    hass.states.async_set("sensor.room_temp", "24.5")
-    await tick(hass, freezer)
-    assert home.valve() == 0
-
-
-async def test_stale_sensor_aborts(hass: HomeAssistant, freezer) -> None:
-    _, _, home = await setup(hass)
-    await start(hass)
-    hass.states.async_set("sensor.room_temp", "unavailable")
-    await tick(hass, freezer)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    assert home.valve() == 25
-
-
-async def test_trv_switched_off_is_put_right(hass: HomeAssistant, freezer) -> None:
-    await setup(hass)
-    await start(hass)
-    hass.states.async_set("climate.trv", "off", {"current_temperature": 28.0, "temperature": 30})
-    await tick(hass, freezer)
-    assert hass.states.get("switch.woonkamer_seance").state == "on"
-    trv = hass.states.get("climate.trv")
-    assert trv.state == "heat"
-    assert trv.attributes["temperature"] == 7.0
-
-
-async def test_a_trv_switched_off_again_and_again_ends_the_seance(
-    hass: HomeAssistant, freezer
-) -> None:
-    await setup(hass)
-    await start(hass)
-    for _ in range(3):
-        hass.states.async_set(
-            "climate.trv", "off", {"current_temperature": 28.0, "temperature": 30}
-        )
-        await tick(hass, freezer)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-
-
-async def test_unload_hands_back(hass: HomeAssistant) -> None:
-    entry, _, home = await setup(hass)
-    await start(hass)
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
-    assert home.valve() == 25
-
-
-async def test_interrupted_seance_is_restored_on_startup(
+async def test_a_watched_room_that_was_still_held_gets_its_settings_back(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
     home = FakeHome(hass)
@@ -282,7 +177,7 @@ async def test_interrupted_seance_is_restored_on_startup(
     )
     entry.add_to_hass(hass)
     room_id = next(iter(entry.subentries))
-    # Simulate a crash mid-séance: valve wide open, snapshot on disk.
+    # Simulate a crash while holding the TRV: valve wide open, snapshot on disk.
     hass.states.async_set("number.valve_open", "100")
     hass_storage[f"{DOMAIN}.{entry.entry_id}.state"] = {
         "version": 1,
@@ -314,29 +209,6 @@ async def test_observations_recorded(hass: HomeAssistant, tmp_path, freezer) -> 
     assert count >= 1
 
 
-async def test_someone_else_moving_the_valve_is_put_right(hass: HomeAssistant, freezer) -> None:
-    await setup(hass)
-    await start(hass)
-    hass.states.async_set("number.valve_open", "55")
-    hass.states.async_set("number.valve_close", "45")
-    await tick(hass, freezer, 5)
-    assert hass.states.get("switch.woonkamer_seance").state == "on"
-    assert hass.states.get("number.valve_open").state == "100"
-
-
-async def test_the_valve_moved_again_and_again_ends_the_seance(
-    hass: HomeAssistant, freezer
-) -> None:
-    await setup(hass)
-    await start(hass)
-    for _ in range(3):
-        hass.states.async_set("number.valve_open", "55")
-        await tick(hass, freezer, 5)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    # A Learn only room gets the TRV's own settings back.
-    assert hass.states.get("number.valve_open").state == "25"
-
-
 async def test_removing_thermomancer_deletes_its_data(
     hass: HomeAssistant, tmp_path, freezer
 ) -> None:
@@ -352,68 +224,150 @@ async def test_removing_thermomancer_deletes_its_data(
     assert not (tmp_path / ".storage" / f"thermomancer.{entry.entry_id}.state").exists()
 
 
-async def _restart(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    """Unload and set the integration up again, as a restart does."""
-    assert await hass.config_entries.async_unload(entry.entry_id)
+async def test_only_the_thermostat_and_the_valve_position(hass: HomeAssistant) -> None:
+    entry, _, _ = await setup(hass)
+    ours = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert {e.entity_id for e in ours} == {"climate.woonkamer", "sensor.woonkamer_valve_position"}
+    assert set(hass.services.async_services_for_domain(DOMAIN)) == {"set_schedule"}
+
+
+async def test_a_trv_switched_off_is_put_right(hass: HomeAssistant, freezer) -> None:
+    entry, room_id, _ = await setup(hass, learn_only=False)
+    hass.states.async_set("climate.trv", "off", {"current_temperature": 28.0, "temperature": 30})
+    await tick(hass, freezer)
+    assert entry.runtime_data.rooms[room_id].control_active
+    trv = hass.states.get("climate.trv")
+    assert trv.state == "heat"
+    assert trv.attributes["temperature"] == 7.0
+
+
+async def test_a_trv_switched_off_again_and_again_stops_heating(
+    hass: HomeAssistant, freezer
+) -> None:
+    entry, room_id, _ = await setup(hass, learn_only=False)
+    for _ in range(3):
+        hass.states.async_set(
+            "climate.trv", "off", {"current_temperature": 28.0, "temperature": 30}
+        )
+        await tick(hass, freezer)
+    assert entry.runtime_data.rooms[room_id].control_stopped is not None
+    assert_frost(hass)
+
+
+async def test_switching_to_only_record_gives_the_trv_its_own_settings(
+    hass: HomeAssistant, freezer
+) -> None:
+    """Once: what the user sets on the TRV after that is left alone."""
+    entry, room_id, home = await setup(hass, learn_only=False)
+    await tick(hass, freezer)
+    sub = entry.subentries[room_id]
+    hass.config_entries.async_update_subentry(entry, sub, data={**sub.data, "learn_only": True})
     await hass.async_block_till_done()
+    home.register()
+    await tick(hass, freezer, 2)
+    room = entry.runtime_data.rooms[room_id]
+    assert room.owner is None and not room.restore_pending
+    assert hass.states.get("climate.trv").attributes["temperature"] == 22
+    assert hass.states.get("number.valve_open").state == "25"
+    assert hass.states.get("number.valve_close").state == "75"
+
+    trv = hass.states.get("climate.trv")
+    hass.states.async_set("climate.trv", "heat", {**trv.attributes, "temperature": 7})
+    home.calls.clear()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert home.calls == []
+
+
+OLD_KEYS = (
+    *("seance", "back_by", "seance_start", "learn", "seance_phase", "seance_minutes"),
+    *("model_confidence", "heat_loss", "cooling_time_constant", "warmup_time"),
+    *("forecast_1h", "forecast_3h", "shadow_error"),
+)
+
+
+async def _upgrade(hass: HomeAssistant, storage: dict[str, Any], **room: Any):
+    """Start with what 0.16 left behind: its options, saved state and entities."""
+    home = FakeHome(hass)
+    old = {
+        "return_temperature": 21.0,
+        "recovery_lead_minutes": 180,
+        "use_model": True,
+        "learn_only": False,
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=NAME,
+        minor_version=2,
+        data={"outdoor_sensor": "sensor.outdoor", "supply_sensor": "sensor.supply"},
+        subentries_data=[
+            {
+                "data": ROOM_DATA | old | room,
+                "subentry_type": SUBENTRY_ROOM,
+                "title": "Woonkamer",
+                "unique_id": None,
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    room_id = next(iter(entry.subentries))
+    registry = er.async_get(hass)
+    for key in (*OLD_KEYS, "thermostat", "valve_position"):
+        domain = "climate" if key == "thermostat" else "sensor"
+        registry.async_get_or_create(
+            domain, DOMAIN, f"{room_id}_{key}", config_entry=entry, config_subentry_id=room_id
+        )
+    storage[f"{DOMAIN}.{entry.entry_id}.state"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.state",
+        "data": {
+            room_id: {
+                "format": 2,
+                "version": "0.16.0",
+                "held_by": "seance",
+                "trv_own": None,
+                "hvac_on": True,
+                "pi_integral": 31.5,
+                "hold_target": 22.0,
+                "valve_dead_band": 20.4,
+                "opening_found": True,
+                "seance_planned": True,
+                "seance_resume": True,
+                "shadow": {"errors": []},
+                "learn_since": 5.0,
+            }
+        },
+    }
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    home.register()
+    return entry, room_id
 
 
-async def test_a_running_seance_resumes_after_a_restart(hass: HomeAssistant, freezer) -> None:
-    entry, _, home = await setup(hass)
-    await start(hass)
-    assert hass.states.get("switch.woonkamer_seance").state == "on"
-    await _restart(hass, entry)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    assert home.valve() == 25  # handed back while Thermomancer is away
-    await tick(hass, freezer, 3)
-    assert hass.states.get("switch.woonkamer_seance").state == "on"
-    assert hass.states.get("sensor.woonkamer_seance_phase").state == "experimenting"
+async def test_upgrading_from_0_16(hass: HomeAssistant, hass_storage, freezer) -> None:
+    entry, room_id = await _upgrade(hass, hass_storage)
+    room = entry.runtime_data.rooms[room_id]
+    # Heating carries on where it was, without the séance.
+    assert room.owner == "control"
+    assert room.pi_integral == 31.5
+    assert room.held_target == 22.0
+    # The dead band the séance measured is now the room's setting.
+    assert entry.subentries[room_id].data["valve_dead_band"] == 20
+    assert room.dead_band == 20
+    ours = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert {e.unique_id for e in ours} == {f"{room_id}_thermostat", f"{room_id}_valve_position"}
+
+    # Emptying the setting goes back to the standard one, also after a restart.
+    data = {k: v for k, v in entry.subentries[room_id].data.items() if k != "valve_dead_band"}
+    hass.config_entries.async_update_subentry(entry, entry.subentries[room_id], data=data)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.rooms[room_id].dead_band == 12
+    assert "valve_dead_band" not in entry.subentries[room_id].data
 
 
-async def test_a_seance_you_stopped_does_not_resume(hass: HomeAssistant, freezer) -> None:
-    entry, _, _ = await setup(hass)
-    await start(hass)
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.woonkamer_seance"}, blocking=True
-    )
-    await _restart(hass, entry)
-    await tick(hass, freezer, 3)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-
-
-async def test_a_seance_past_its_back_by_time_does_not_resume(hass: HomeAssistant, freezer) -> None:
-    entry, _, _ = await setup(hass)
-    await start(hass, hours=4)
-    await _restart(hass, entry)
-    freezer.tick(timedelta(hours=5))
-    await tick(hass, freezer, 1)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    room = next(iter(entry.runtime_data.rooms.values()))
-    assert room.seance_resume is False
-    # A later minute doesn't start anything either.
-    await tick(hass, freezer, 2)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-
-
-async def test_a_finished_seance_does_not_resume(hass: HomeAssistant, freezer) -> None:
-    entry, _, _ = await setup(hass)
-    await start(hass, hours=4)
-    await tick(hass, freezer, 4 * 60 + 5)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    await _restart(hass, entry)
-    await tick(hass, freezer, 3)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-
-
-async def test_a_resume_waits_for_the_trv(hass: HomeAssistant, freezer) -> None:
-    entry, _, _ = await setup(hass)
-    await start(hass)
-    await _restart(hass, entry)
-    hass.states.async_set("climate.trv", "unavailable")
-    await tick(hass, freezer, 3)
-    assert hass.states.get("switch.woonkamer_seance").state == "off"
-    hass.states.async_set("climate.trv", "heat", {"current_temperature": 21.0, "temperature": 22})
-    await tick(hass, freezer, 2)
-    assert hass.states.get("switch.woonkamer_seance").state == "on"
+async def test_an_upgrade_keeps_a_dead_band_you_set(hass: HomeAssistant, hass_storage) -> None:
+    entry, room_id = await _upgrade(hass, hass_storage, valve_dead_band=0)
+    assert entry.runtime_data.rooms[room_id].dead_band == 0

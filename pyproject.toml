@@ -1,7 +1,7 @@
 [project]
 name = "thermomancer"
-version = "0.16.0"
-description = "A self-learning thermostat for Home Assistant"
+version = "1.0.0"
+description = "A multi-room thermostat for Home Assistant"
 requires-python = ">=3.13"
 license = "MIT"
 

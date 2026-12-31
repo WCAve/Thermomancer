@@ -1,11 +1,11 @@
-"""Shape stored rows for the dashboard: buckets, séance segments, gaps. Pure Python."""
+"""Shape stored rows for the dashboard: buckets, heating segments, gaps. Pure Python."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import Any
 
-from .model import Row
+from .store import Row
 
 MAX_POINTS = 720
 GAP_SECONDS = 10 * 60
@@ -55,7 +55,7 @@ def aggregate(rows: Sequence[Row], bucket: int) -> dict[str, list[Any]]:
 
 
 def segments(rows: Sequence[Row]) -> list[dict[str, Any]]:
-    """Runs of the same séance or control mode: {start, end, mode, minutes}."""
+    """Runs of the same heating mode: {start, end, mode, minutes}."""
     out: list[dict[str, Any]] = []
     for row in rows:
         if row.mode in ("observe", "mixed"):
