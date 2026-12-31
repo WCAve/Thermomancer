@@ -35,7 +35,7 @@ def _run(
     raise AssertionError("the test never finished")
 
 
-@pytest.mark.parametrize("dead_band", [2, 10, 16, 24, 38])
+@pytest.mark.parametrize("dead_band", [0, 1, 2, 3, 5, 10, 16, 24, 38])
 def test_it_finds_the_largest_opening_without_heat(dead_band: int) -> None:
     assert _run(dead_band).result == dead_band
 
@@ -90,7 +90,7 @@ def _run_like_a_trvzb(
     raise AssertionError("the test never finished")
 
 
-@pytest.mark.parametrize("dead_band", [4, 6, 12, 20])
+@pytest.mark.parametrize("dead_band", [1, 2, 4, 6, 12, 20])
 @pytest.mark.parametrize("heat", [1.5, 3.0, 20.0])
 def test_a_small_flow_is_noticed_with_a_real_trvs_reports(dead_band: int, heat: float) -> None:
     result = _run_like_a_trvzb(dead_band, heat).result
@@ -100,6 +100,17 @@ def test_a_small_flow_is_noticed_with_a_real_trvs_reports(dead_band: int, heat: 
 @pytest.mark.parametrize("sun", [0.3, -0.3])
 def test_a_room_that_warms_or_cools_is_not_heat(sun: float) -> None:
     assert _run_like_a_trvzb(100, sun=sun).result is None
+
+
+def test_a_rise_counts_when_the_room_warms_a_little_too() -> None:
+    """Slaapkamer, 31 December: 22.1 to 22.6 °C at the first opening, the room 0.03 °C up."""
+    test = DeadBandTest()
+    for minute in range(41):
+        level = test.step(START + timedelta(minutes=minute), 22.79, 22.5, 0)
+    assert level == 1
+    assert test.step(START + timedelta(minutes=41), 22.79, 22.1, 1) == 1
+    test.step(START + timedelta(minutes=57), 22.82, 22.6, 1)
+    assert test.finished and test.result == 0
 
 
 def _cooled(*rows: tuple[int, float | None, float | None]) -> int:
@@ -114,7 +125,7 @@ def _shut(first: int, last: int = 1, reading: float = 21.0) -> list[tuple[int, f
 
 
 def test_cooling_from_before_the_test_counts() -> None:
-    assert _cooled(*_shut(45)) == 4
+    assert _cooled(*_shut(45)) == 1
     assert _cooled() == 0
     assert _cooled(*_shut(20)) == 0  # not long enough
     assert _cooled(*_shut(45, 25, 23.0), *_shut(24)) == 0  # still cooling
@@ -127,7 +138,7 @@ def test_only_the_last_stretch_with_the_valve_shut_counts() -> None:
 
 
 def test_a_restart_does_not_undo_the_cooling() -> None:
-    assert _cooled(*_shut(45, 9), (8, None, None), (7, 21.0, None), *_shut(6)) == 4
+    assert _cooled(*_shut(45, 9), (8, None, None), (7, 21.0, None), *_shut(6)) == 1
 
 
 async def _press(hass: HomeAssistant) -> None:
@@ -194,7 +205,7 @@ async def test_a_radiator_that_is_already_cold_starts_right_away(
     assert home.valve() == 0
     await _press(hass)
     assert entry.runtime_data.rooms[room_id].dead_band_test is not None
-    assert home.valve() == 4
+    assert home.valve() == 1
 
 
 async def test_changing_the_thermostat_stops_it(hass: HomeAssistant, freezer) -> None:
@@ -275,8 +286,8 @@ async def test_the_wait_comes_from_the_rooms_settings(hass: HomeAssistant, freez
         await tick(hass, freezer)
         openings.append(home.valve())
     assert room.dead_band_test is not None
-    assert 45 <= openings.count(4) <= 47
-    assert 45 <= openings.count(6) <= 47
+    assert 45 <= openings.count(1) <= 47
+    assert 45 <= openings.count(2) <= 47
 
 
 async def test_an_opening_the_valve_always_keeps(hass: HomeAssistant, freezer) -> None:

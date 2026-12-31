@@ -23,10 +23,13 @@ SETTLE_WINDOW = timedelta(minutes=40)
 SETTLE_CHANGE = 0.5  # °C
 SETTLE_ABOVE = 2.0  # °C
 SETTLE_MAX = timedelta(hours=3)
-FIRST = 4  # percent open
-STEP = 2
-LAST = 40
-RISE = 0.5  # °C above the lowest reading since the steps began, also relative to the room
+LAST = 40  # percent open
+# One percent at a time where a small, steady flow is found, two above that.
+LEVELS = (*range(1, 6), *range(6, LAST + 1, 2))
+RISE = 0.5  # °C above the lowest reading since the steps began
+# The rise compared with the room, which may warm a little too. Less than RISE, because the
+# TRV reports per 0.5 °C: a real rise of exactly that much was missed over 0.03 °C.
+RISE_ABOVE = 0.3
 # A rise this soon after a step is from the step before: the TRV reports right after a valve
 # change, and new heat takes minutes to reach it.
 TOO_SOON = timedelta(seconds=90)
@@ -93,21 +96,26 @@ class DeadBandTest:
             return self._settle(now, room, radiator)
         assert self._level_since is not None
         too_soon = valve != self.level or now - self._level_since <= TOO_SOON
-        if too_soon and self.level == FIRST:
+        if too_soon and self.level == LEVELS[0]:
             # The first step brings a fresh reading: start from that.
             self._low, self._low_above = radiator, self._above
         self._low = min(self._low, radiator)
         self._low_above = min(self._low_above, self._above)
         # Both: sunshine warms the room and the TRV alike, and a cooling room isn't heat.
-        if min(radiator - self._low, self._above - self._low_above) >= RISE - 0.01:
-            self.result = max(0, self.level - (2 * STEP if too_soon else STEP))
+        at = LEVELS.index(self.level)
+        if (
+            radiator - self._low >= RISE - 0.01
+            and self._above - self._low_above >= RISE_ABOVE - 0.01
+        ):
+            before = at - (2 if too_soon else 1)
+            self.result = LEVELS[before] if before >= 0 else 0
             return self._finish()
         if valve != self.level:
             self._level_since = now  # not there yet: this step's wait starts later
         elif now - self._level_since >= self.hold:
-            if self.level + STEP > self.last:
+            if at + 1 == len(LEVELS) or LEVELS[at + 1] > self.last:
                 return self._finish()
-            self.level += STEP
+            self.level = LEVELS[at + 1]
             self._level_since = now
         return self.level
 
@@ -123,11 +131,11 @@ class DeadBandTest:
         )
         if not settled and waited < SETTLE_MAX:
             return 0
-        if self.last < FIRST:
+        if self.last < LEVELS[0]:
             return self._finish()
         self._low, self._low_above = radiator, self._above
         self._level_since = now
-        self.level = FIRST
+        self.level = LEVELS[0]
         return self.level
 
     def _finish(self) -> int:
