@@ -13,24 +13,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import DB_FILENAME, DOMAIN, STORAGE_DIR
-from .controller import targets
-from .coverage import REGIMES
 from .history import aggregate, airco_runs, bucket_seconds, flag_runs, gaps, segments, to_csv
-from .model import confidence_parts
 from .room import Room
 
 ENTITY_KEYS = {
     "climate": ("climate", "thermostat"),
-    "seance": ("switch", "seance"),
-    "back_by": ("datetime", "back_by"),
-    "seance_start": ("datetime", "seance_start"),
-    "learn": ("button", "learn"),
-    "phase": ("sensor", "seance_phase"),
-    "confidence": ("sensor", "model_confidence"),
-    "warmup": ("sensor", "warmup_time"),
-    "forecast_1h": ("sensor", "forecast_1h"),
-    "forecast_3h": ("sensor", "forecast_3h"),
-    "shadow_error": ("sensor", "shadow_error"),
+    "valve": ("sensor", "valve_position"),
 }
 MAX_HOURS = 24 * 60
 MAX_EXPORT_HOURS = 24 * 31
@@ -49,10 +37,6 @@ def _data(hass: HomeAssistant):
     return entries[0].runtime_data if entries else None
 
 
-def _round(value: float | None, digits: int = 2) -> float | None:
-    return round(value, digits) if value is not None else None
-
-
 def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
     """Everything the dashboard shows about a room, from memory (no database)."""
     reg = er.async_get(hass)
@@ -61,13 +45,6 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
         for name, (domain, key) in ENTITY_KEYS.items()
     }
     r = room.readings
-    fit = room.model
-    lead = room.learned_recovery_lead
-    week = room.shadow.stats()
-    day = room.shadow.stats(since=time.time() - 86400)
-    planner = room.planner
-    decision = room.decision
-    plan = room.control_plan
     next_change = room.next_change(dt_util.now())
     return {
         "id": room.id,
@@ -87,7 +64,6 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
             "door_open": r.door_open,
             "shower": r.shower,
             "humidity": r.humidity,
-            "supply": r.t_supply,
             "airco": None
             if room.airco is None
             else {
@@ -101,88 +77,27 @@ def room_summary(hass: HomeAssistant, room: Room) -> dict[str, Any]:
         "limits": {
             "comfort_min": room.comfort_min,
             "comfort_max": room.comfort_max,
-            "return_temperature": room.return_temperature,
-        },
-        "seance": {
-            "phase": room.phase,
-            "back_by": room.back_by.isoformat() if room.back_by else None,
-            "recovery_starts": planner.recovery_start.isoformat() if planner else None,
-            "extended": planner.extended if planner else False,
-            "valve": decision.valve if decision else None,
-            "reason": str(decision.reason) if decision else None,
-            "minutes": room.seance_minutes,
-            "start": room.seance_start.isoformat() if room.seance_start else None,
-            "planned": room.seance_planned,
-            "test": str(planner.test) if planner else None,
-            "still_missing": planner.remaining if planner else None,
-            "recovery_lead_minutes": int(room.effective_recovery_lead.total_seconds() // 60),
         },
         "control": {
             "hvac_on": room.hvac_on,
             "active": room.control_active,
             "learn_only": room.learn_only,
             "blocked": room.control_blocked(),
-            "controller": room.controller_kind,
             "valve": room.last_written,
             "safety_rule": room.safety_rule,
-            "model_correction": _round(room.model_correction),
             "target": room.current_target,
             "preset": room.current_preset,
             "presets": room.presets,
             "override_until": room.override_until.isoformat() if room.override_until else None,
             "next_change": next_change.isoformat() if next_change else None,
             "use_schedule": room.use_schedule,
-            "use_model": room.use_model,
             "why": _why(room),
             "dead_band": room.dead_band,
-            "dead_band_measured": bool(room.opening_found),
             "dead_band_set": room.dead_band_setting is not None,
-            "opening_tested": room.valve_measured_at is not None,
-            "cool_tau_h": room.cool_tau_h,
-            "warmup_rate": room.warmup_rate,
-            "warmup_delay_min": room.warmup_delay_min,
-            "curve_n": round(room.curve_n, 2),
+            "preheat_minutes": int(room.preheat.total_seconds() // 60),
             "schedule": [e.as_dict() for e in room.schedule.entries] if room.use_schedule else [],
-            "plan": None
-            if plan is None
-            else {
-                "valve": [round(100 * b) for b in plan.blocks],
-                "temperature": [round(t, 2) for t in plan.temperatures],
-                "target": targets(dt_util.now(), room.target_at),
-            },
-        },
-        "model": None
-        if fit is None
-        else {
-            **fit.as_dict(),
-            "usable": fit.usable,
-            "gate_passed": fit.gate_passed,
-            "learning_hours": fit.learning_hours,
-            "heat_loss_w_per_k": _round(fit.heat_loss_w_per_k, 1),
-            "outdoor_time_constant_h": _round(fit.outdoor_time_constant_h),
-            "radiator_time_constant_h": _round(fit.radiator_time_constant_h),
-            "confidence_parts": confidence_parts(fit),
-            "learned_reheat_minutes": int(lead.total_seconds() // 60) if lead else None,
-            "warmup_minutes": room.warmup_minutes,
-            "coverage_regimes": [
-                {
-                    "key": r.key,
-                    "label": r.label,
-                    "hours": fit.coverage.get(r.key, 0.0),
-                    "needed": r.needed_hours,
-                }
-                for r in REGIMES
-            ],
-        },
-        "seance_suggestion": room.seance_suggestion,
-        "shadow": {
-            "week": vars(week) | {"passed": week.passed},
-            "day": vars(day),
-            "forecast_1h": _round(room.forecast_1h),
-            "forecast_3h": _round(room.forecast_3h),
         },
         "issues": sorted(room.issues),
-        "learn_since": room.learn_since or None,
     }
 
 
@@ -254,7 +169,7 @@ def _room(hass: HomeAssistant, connection, msg: dict[str, Any]) -> tuple[Any, Ro
 )
 @websocket_api.async_response
 async def ws_history(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """Bucketed telemetry, séance and control segments, and gaps for one room."""
+    """Bucketed telemetry, heating segments, and gaps for one room."""
     found = _room(hass, connection, msg)
     if found is None:
         return
@@ -262,7 +177,6 @@ async def ws_history(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
     end = time.time()
     start = end - msg["hours"] * 3600
     bucket = bucket_seconds(msg["hours"])
-    shadow_points = room.shadow.points(start)
 
     def work() -> dict[str, Any]:
         rows = data.store.fetch(room.id, start)
@@ -276,10 +190,6 @@ async def ws_history(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
             "doors": flag_runs(rows, "door_open", "door"),
             "showers": flag_runs(rows, "shower", "shower"),
             "gaps": gaps(rows, start, end),
-            "shadow": [
-                {"t": ts, "hours": h // 12, "predicted": p, "actual": a}
-                for ts, h, p, a, _ in shadow_points
-            ],
         }
 
     connection.send_result(msg["id"], await hass.async_add_executor_job(work))

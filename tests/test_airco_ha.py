@@ -31,7 +31,6 @@ async def test_a_heating_airco_is_read_and_recorded(hass: HomeAssistant, freezer
     await tick(hass, freezer)
     r = room.readings
     assert (r.airco_dir, r.airco_power, r.airco_hz, r.airco_defrost) == (1.0, 700.0, 32.5, False)
-    assert r.p_air == 0.7
 
 
 async def test_cooling_and_fan_only(hass: HomeAssistant, freezer) -> None:
@@ -39,10 +38,10 @@ async def test_cooling_and_fan_only(hass: HomeAssistant, freezer) -> None:
     room = entry.runtime_data.rooms[room_id]
     _airco(hass, "cool", "20", "500")
     await tick(hass, freezer)
-    assert room.readings.airco_dir == -1.0 and room.readings.p_air == -0.5
+    assert room.readings.airco_dir == -1.0
     _airco(hass, "fan_only", "0", "30")
     await tick(hass, freezer)
-    assert room.readings.airco_dir == 0.0 and room.readings.p_air == 0.0
+    assert room.readings.airco_dir == 0.0
 
 
 async def test_a_dropout_is_unknown_not_off(hass: HomeAssistant, freezer) -> None:
@@ -61,7 +60,7 @@ async def test_a_room_without_an_airco_records_nothing_about_one(
     entry, room_id, _ = await setup(hass)
     await tick(hass, freezer)
     r = entry.runtime_data.rooms[room_id].readings
-    assert r.airco_dir is None and r.p_air == 0.0
+    assert r.airco_dir is None
 
 
 async def test_conflicting_signals_open_an_issue_that_clears(hass: HomeAssistant, freezer) -> None:

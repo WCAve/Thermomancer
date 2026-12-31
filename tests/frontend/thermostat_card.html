@@ -16,7 +16,7 @@
     states: { "climate.room": { state: "heat", attributes: {
       friendly_name: "Room", temperature: 20, current_temperature: 19.5, min_temp: 10, max_temp: 30,
       hvac_action: "idle", preset_mode: "comfort", preset_modes: ["comfort", "eco", "away"],
-      controller: "pi", seance_active: false } } },
+      control_active: true } } },
     callService: (domain, service, data) => { window.calls.push({ domain, service, data }); return Promise.resolve(); },
     locale: { language: "en" },
     language: "en",

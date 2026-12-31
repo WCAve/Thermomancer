@@ -6,6 +6,46 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-31
+
+Thermomancer is now a plain multi-room thermostat. Everything that learned is gone; the PI
+controller that already did nearly all the heating stays exactly as it was.
+
+### Removed
+
+- **The learned room model and everything built on it**: the predictive planner, shadow mode,
+  predictions, confidence, drift warnings and the nightly learning.
+- **Séances**, guided ones included. A séance that was running or planned during the update
+  is dropped, and heating carries on.
+- Their entities (Séance and its times, Learn now, and the model, forecast and séance
+  sensors), which are removed from Home Assistant by themselves; the actions `plan_seance`,
+  `cancel_seance`, `guide_seance`, `seance_status` and `reset_model`; and the settings
+  *Temperature when you're back*, *Start reheating this long before you're back*, *Use the
+  learned model* and the supply-pipe probe.
+- The thermostat's attributes about séances and the model (`controller`, `seance_*`,
+  `model_correction`, `planned_*`).
+
+### Added
+
+- **The radiator stays shut while the room's air conditioner cools**, whatever the target.
+  Before, it opened to hold the target (or *Never colder than* with the thermostat Off) and
+  the two worked against each other. Frost protection still applies.
+- **Start heating early for the schedule**: a fixed number of minutes per room, 0 (off) by
+  default. Only used by rooms that follow a schedule.
+
+### Changed
+
+- **A dead band that a séance measured is now the room's own setting**, *Valve opens at (dead
+  band)*. A value you set yourself is kept.
+- *Learn only* is now called *Only record*.
+- Recordings are kept, and the panel still shows and exports them, old séances included.
+- Thermomancer no longer needs NumPy.
+
+### Fixed
+
+- Switching a heated room to *Only record* (*Learn only* before) gives the TRV its own
+  settings back, as documented. It used to stay in frost protection.
+
 ## [0.16.0] - 2026-12-26
 
 ### Added

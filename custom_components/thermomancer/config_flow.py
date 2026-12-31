@@ -31,12 +31,9 @@ from .const import (
     CONF_LEARN_ONLY,
     CONF_NAME,
     CONF_OUTDOOR_SENSOR,
-    CONF_RECOVERY_LEAD,
-    CONF_RETURN_TEMPERATURE,
-    CONF_SUPPLY_SENSOR,
+    CONF_PREHEAT,
     CONF_TEMPERATURE_SENSOR,
     CONF_TRV,
-    CONF_USE_MODEL,
     CONF_USE_SCHEDULE,
     CONF_VALVE_CLOSING,
     CONF_VALVE_DEAD_BAND,
@@ -49,8 +46,7 @@ from .const import (
     DEFAULT_COMFORT_TEMPERATURE,
     DEFAULT_ECO_TEMPERATURE,
     DEFAULT_KEEP_DAYS,
-    DEFAULT_RECOVERY_LEAD,
-    DEFAULT_RETURN_TEMPERATURE,
+    DEFAULT_PREHEAT,
     DOMAIN,
     FROST_PROTECTION,
     HARD_MAX_TEMPERATURE,
@@ -70,9 +66,6 @@ def _hub_schema(defaults: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
             key: selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
-            ),
-            _opt(CONF_SUPPLY_SENSOR, defaults): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
             ),
             vol.Required(CONF_KEEP_DAYS, default=keep): selector.SelectSelector(
@@ -166,21 +159,6 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
                 CONF_COMFORT_MAX, default=d.get(CONF_COMFORT_MAX, DEFAULT_COMFORT_MAX)
             ): _temp(18, HARD_MAX_TEMPERATURE),
             vol.Required(
-                CONF_RETURN_TEMPERATURE,
-                default=d.get(CONF_RETURN_TEMPERATURE, DEFAULT_RETURN_TEMPERATURE),
-            ): _temp(FROST_PROTECTION, HARD_MAX_TEMPERATURE),
-            vol.Required(
-                CONF_RECOVERY_LEAD, default=d.get(CONF_RECOVERY_LEAD, DEFAULT_RECOVERY_LEAD)
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=30,
-                    max=600,
-                    step=15,
-                    unit_of_measurement="min",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(
                 CONF_COMFORT_TEMPERATURE,
                 default=d.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE),
             ): _temp(FROST_PROTECTION, HARD_MAX_TEMPERATURE),
@@ -191,8 +169,16 @@ def _room_schema(d: dict[str, Any]) -> vol.Schema:
                 CONF_USE_SCHEDULE, default=d.get(CONF_USE_SCHEDULE, False)
             ): selector.BooleanSelector(),
             vol.Required(
-                CONF_USE_MODEL, default=d.get(CONF_USE_MODEL, True)
-            ): selector.BooleanSelector(),
+                CONF_PREHEAT, default=d.get(CONF_PREHEAT, DEFAULT_PREHEAT)
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=360,
+                    step=15,
+                    unit_of_measurement="min",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
             vol.Required(
                 CONF_WARN_UNREACHABLE, default=d.get(CONF_WARN_UNREACHABLE, True)
             ): selector.BooleanSelector(),
@@ -207,8 +193,6 @@ def _validate_room(data: dict[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
     if data[CONF_COMFORT_MIN] >= data[CONF_COMFORT_MAX]:
         errors["base"] = "comfort_band"
-    elif not data[CONF_COMFORT_MIN] <= data[CONF_RETURN_TEMPERATURE] <= data[CONF_COMFORT_MAX]:
-        errors[CONF_RETURN_TEMPERATURE] = "return_outside_band"
     else:
         for key in (CONF_COMFORT_TEMPERATURE, CONF_ECO_TEMPERATURE):
             value = data.get(key)

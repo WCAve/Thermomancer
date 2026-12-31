@@ -1,12 +1,12 @@
-"""Air conditioner support: reading it, recording it, and learning its effect."""
+"""Air conditioner support: reading it and recording it."""
 
 from __future__ import annotations
 
 from custom_components.thermomancer.airco import direction
 from custom_components.thermomancer.history import airco_runs, to_csv
-from custom_components.thermomancer.model import ModelFit, Row, fit_room, resample
+from custom_components.thermomancer.store import Row
 
-from .test_model import START, TRUE, simulate
+START = 1_760_000_000.0
 
 WATTS = 150.0
 
@@ -43,49 +43,6 @@ def test_heat_cool_follows_the_action_or_the_setpoint() -> None:
 
 def test_an_unknown_mode_is_unknown_not_off() -> None:
     assert _dir(None) is None
-
-
-def test_defrost_and_the_minutes_after_it_are_left_out_of_the_fit() -> None:
-    series = resample(simulate(3, airco=True, defrost_at=60))
-    # Minute 60..64 is step 12; two recovery steps follow.
-    assert [bool(series.usable[i]) for i in range(11, 16)] == [True, False, False, False, True]
-
-
-def test_airco_heating_is_learned_and_used_when_it_helps() -> None:
-    true = TRUE | {"h": 3.0}
-    fit = fit_room(simulate(24 * 5, airco=True, true=true), now=START + 5 * 86400)
-    assert fit.airco_status == "used"
-    assert abs(fit.coefficients["h"] - 3.0) < 0.9
-    assert fit.airco_rmse_3h is not None and fit.airco_base_rmse_3h is not None
-    assert fit.airco_rmse_3h < fit.airco_base_rmse_3h
-
-
-def test_an_airco_with_no_effect_is_not_used() -> None:
-    fit = fit_room(simulate(24 * 5, airco=True), now=START + 5 * 86400)
-    assert fit.airco_status in ("rejected", "none")
-    assert fit.coefficients.get("h", 0.0) < 0.3
-
-
-def test_airco_terms_wait_for_validation() -> None:
-    true = TRUE | {"h": 3.0}
-    fit = fit_room(simulate(6, airco=True, true=true), now=START + 6 * 3600)
-    assert fit.airco_status in ("waiting", "none")
-    assert fit.coefficients.get("h", 0.0) == 0.0
-
-
-def test_a_room_without_an_airco_is_unchanged() -> None:
-    fit = fit_room(simulate(48), now=START + 2 * 86400)
-    assert fit.airco_status == "none"
-    assert fit.coefficients.get("h", 0.0) == 0.0 and fit.coefficients.get("k", 0.0) == 0.0
-
-
-def test_the_model_step_adds_heating_and_subtracts_cooling() -> None:
-    fit = ModelFit(coefficients={"h": 2.0, "k": 3.0}, status="fitted")
-    heat, _ = fit.step(20.0, 20.0, 0.0, None, 0.0, 1.0)
-    cool, _ = fit.step(20.0, 20.0, 0.0, None, 0.0, -1.0)
-    assert heat > 20.0 > cool
-    assert abs((heat - 20.0) - 2.0 / 12) < 1e-9
-    assert abs((20.0 - cool) - 3.0 / 12) < 1e-9
 
 
 def _row(ts: float, direction_: float | None, defrost: bool = False) -> Row:

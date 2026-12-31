@@ -5,12 +5,11 @@ export const COLORS = {
   room: "var(--accent-color, #ff9800)",
   radiator: "var(--error-color, #db4437)",
   outdoor: "var(--info-color, #039be5)",
-  target: "var(--secondary-text-color, #727272)",
   valve: "var(--success-color, #43a047)",
   power: "var(--warning-color, #ffa600)",
-  predicted: "var(--primary-color, #03a9f4)",
 };
 
+// The séance and plan modes only appear in recordings from before 1.0.
 const MODE_COLORS = {
   seance_experimenting: "rgba(156, 39, 176, 0.13)",
   seance_recovering: "rgba(255, 152, 0, 0.16)",

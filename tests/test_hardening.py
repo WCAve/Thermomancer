@@ -22,7 +22,7 @@ from custom_components.thermomancer.diagnostics import async_get_config_entry_di
 from custom_components.thermomancer.repairs import async_create_fix_flow
 from custom_components.thermomancer.store import ObservationStore
 
-from .test_room import setup, start, tick
+from .test_room import setup, tick
 
 CLIMATE = "climate.woonkamer"
 
@@ -113,15 +113,6 @@ async def test_a_failed_takeover_is_undone_and_retried(hass: HomeAssistant, free
     assert hass.states.get("climate.trv").attributes["temperature"] == 7.0
     assert hass.states.get("number.valve_open").state == "100"
     assert room.write_failures == 0
-
-
-async def test_a_seance_that_cant_take_over_says_so(hass: HomeAssistant) -> None:
-    entry, room_id, home = await setup(hass)
-    room = entry.runtime_data.rooms[room_id]
-    home.fail.add("climate.trv")
-    await start(hass)
-    assert not room.seance_active
-    assert "Séance not started" in str(hass.data["persistent_notification"])
 
 
 # ---------------------------------------------------------------- TRV settings
@@ -228,11 +219,11 @@ async def test_samples_survive_a_locked_database(hass: HomeAssistant, freezer) -
     assert await hass.async_add_executor_job(store.count, room_id) >= before + len(held) + 1
 
 
-async def test_pruning_runs_after_the_nightly_learning(hass: HomeAssistant) -> None:
+async def test_pruning_uses_the_retention_settings(hass: HomeAssistant) -> None:
     entry, _, _ = await setup(hass)
     data = entry.runtime_data
     with patch.object(ObservationStore, "prune", wraps=data.store.prune) as prune:
-        await data.nightly()
+        await data.prune()
     assert prune.called
     _, minute_days, seance_days, keep = prune.call_args.args
     assert (minute_days, seance_days, keep) == (90, 365, 730)

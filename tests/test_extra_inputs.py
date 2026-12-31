@@ -1,4 +1,4 @@
-"""Inside doors, showers and a supply-pipe probe: read, recorded and shown."""
+"""Inside doors and showers: read, recorded and shown."""
 
 from __future__ import annotations
 
@@ -19,12 +19,11 @@ async def _setup(hass: HomeAssistant, **room) -> tuple[MockConfigEntry, str]:
     home = FakeHome(hass)
     hass.states.async_set("binary_sensor.bathroom_door", "off")
     hass.states.async_set("sensor.bathroom_humidity", "40")
-    hass.states.async_set("sensor.supply_pipe", "52.5")
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=NAME,
         minor_version=2,
-        data={"outdoor_sensor": "sensor.outdoor", "supply_sensor": "sensor.supply_pipe"},
+        data={"outdoor_sensor": "sensor.outdoor"},
         subentries_data=[
             {
                 "data": ROOM_DATA | EXTRA | room,
@@ -41,12 +40,12 @@ async def _setup(hass: HomeAssistant, **room) -> tuple[MockConfigEntry, str]:
     return entry, next(iter(entry.subentries))
 
 
-async def test_doors_showers_and_the_probe_are_read(hass: HomeAssistant, freezer) -> None:
+async def test_doors_and_showers_are_read(hass: HomeAssistant, freezer) -> None:
     entry, room_id = await _setup(hass)
     room = entry.runtime_data.rooms[room_id]
     await tick(hass, freezer, 61)  # an hour of 40 % first: the shower's baseline
     r = room.readings
-    assert (r.door_open, r.shower, r.humidity, r.t_supply) == (False, False, 40.0, 52.5)
+    assert (r.door_open, r.shower, r.humidity) == (False, False, 40.0)
     hass.states.async_set("sensor.bathroom_humidity", "68")
     hass.states.async_set("binary_sensor.bathroom_door", "on")
     await tick(hass, freezer)
@@ -66,7 +65,6 @@ async def test_they_are_stored_and_charted(hass: HomeAssistant, freezer, tmp_pat
     rows = await hass.async_add_executor_job(store.fetch, room_id, 0)
     assert any(r.door_open for r in rows)
     assert any(r.shower for r in rows)
-    assert all(r.t_supply == 52.5 for r in rows)
     from custom_components.thermomancer.history import flag_runs
 
     assert [run["kind"] for run in flag_runs(rows, "door_open", "door")] == ["door"]

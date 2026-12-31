@@ -9,7 +9,7 @@ from custom_components.thermomancer.history import (
     segments,
     to_csv,
 )
-from custom_components.thermomancer.model import Row
+from custom_components.thermomancer.store import Row
 
 
 def row(minute: int, mode: str = "observe", t: float | None = 20.0) -> Row:

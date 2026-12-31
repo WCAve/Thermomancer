@@ -1,15 +1,13 @@
 """Diagnostics: everything needed to understand a bug report, per room.
 
 Downloaded from the integration page. Holds configuration, what each room is
-doing now, the TRV as Home Assistant sees it, the learned model, recent
-prediction accuracy and how much was recorded in the last day.
+doing now, the TRV as Home Assistant sees it and how much was recorded in the last day.
 """
 
 from __future__ import annotations
 
 import time
 from collections import Counter
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -38,24 +36,19 @@ async def async_get_config_entry_diagnostics(
     day_ago = time.time() - 86400
     rooms: dict[str, Any] = {}
     for room in data.rooms.values():
-        lead = room.learned_recovery_lead
         count = await hass.async_add_executor_job(store.count, room.id) if store else 0
         recent = await hass.async_add_executor_job(store.fetch, room.id, day_ago) if store else []
-        shadow = room.shadow.stats(since=day_ago)
         settings = room.trv_settings()
         rooms[room.name] = {
             "config": dict(room.subentry.data),
-            "phase": room.phase,
             "control": {
                 "hvac_on": room.hvac_on,
                 "owner": room.owner,
-                "controller": room.controller_kind,
                 "target": room.current_target,
                 "last_written": room.last_written,
                 "safety_rule": room.safety_rule,
                 "control_stopped": room.control_stopped,
                 "restore_pending": room.restore_pending,
-                "trv_own": room.trv_own,
                 "pi_integral": room.pi_integral,
                 "write_failures": room.write_failures,
                 "write_error": room.write_error,
@@ -73,14 +66,6 @@ async def async_get_config_entry_diagnostics(
             },
             "samples": count,
             "last_day_minutes_by_mode": dict(Counter(r.mode for r in recent)),
-            "model": room.model.as_dict() if room.model else None,
-            "gate_passed": room.model.gate_passed if room.model else None,
-            "heat_loss_w_per_k": room.model.heat_loss_w_per_k if room.model else None,
-            "shadow_last_day": asdict(shadow),
-            "shadow_passed": room.shadow_passed,
-            "seance_suggestion": room.seance_suggestion,
-            "learned_reheat_minutes": int(lead.total_seconds() // 60) if lead else None,
-            "warmup_minutes": room.warmup_minutes,
         }
     db = Path(hass.config.path(STORAGE_DIR, DB_FILENAME))
     size = await hass.async_add_executor_job(lambda: db.stat().st_size if db.exists() else None)

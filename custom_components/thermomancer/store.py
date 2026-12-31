@@ -1,11 +1,10 @@
 """Observation store: one SQLite file with a row per room per minute.
 
-Kept separate from Home Assistant's recorder so the learning data survives
-recorder purges and stays in a shape the model fitter can read directly.
+Kept separate from Home Assistant's recorder so the recordings survive recorder purges.
 All database work runs in the executor.
 
 Pruning keeps it from growing forever: minutes are merged into 5-minute rows once
-they are older than the model ever reads, séance minutes a while later, and
+they are three months old (minutes from the séances of before 1.0 a while later), and
 everything past the retention period is deleted.
 """
 
@@ -17,8 +16,6 @@ import threading
 import time
 from dataclasses import astuple, dataclass
 from pathlib import Path
-
-from .model import Row
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -99,6 +96,30 @@ class Sample:
     airco_defrost: bool = False
     # Inside doors open, a shower running (None when the room has none), the humidity,
     # and the supply-pipe probe's water temperature.
+    door_open: bool | None = None
+    shower: bool | None = None
+    humidity: float | None = None
+    t_supply: float | None = None
+
+
+@dataclass(frozen=True)
+class Row:
+    """One stored minute, as the observation store returns it."""
+
+    ts: float
+    t_room: float | None
+    t_radiator: float | None
+    t_outdoor: float | None
+    valve: float | None
+    heat_power: float | None
+    window_open: bool
+    mode: str
+    airco_dir: float | None = None  # +1 heating, -1 cooling, 0 idle or fan only
+    airco_power: float | None = None  # W
+    airco_hz: float | None = None
+    airco_defrost: bool = False
+    # An inside door open, a shower running (None when the room has neither), the
+    # bathroom humidity, and the building's water from a supply-pipe probe (°C).
     door_open: bool | None = None
     shower: bool | None = None
     humidity: float | None = None

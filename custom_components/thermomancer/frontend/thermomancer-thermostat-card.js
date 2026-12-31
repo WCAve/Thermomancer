@@ -16,10 +16,9 @@ const R = 80; // ring radius; the view is 200 × 180 with the ring centred on (1
 const VIEW_W = 200;
 const VIEW_H = 180;
 const DEFAULTS = { ring_step: 0.5, button_step: 0.5, show_presets: true, ring_width: 22 };
-const SEANCE_COLOR = "#e600ff";
 const PRESET_NAMES = { comfort: "Comfort", eco: "Eco", away: "Away" };
 const BLOCKED = {
-  learn_only: "Learn only: Thermomancer is learning, not heating",
+  learn_only: "Only recording: the TRV heats this room by itself",
   control_stopped: "Stopped after an outside change: press Heat or Off",
 };
 
@@ -46,14 +45,6 @@ function snap(value, step, min, max) {
 
 function fmtTemp(v) {
   return v == null || Number.isNaN(Number(v)) ? "–" : Number(v).toFixed(1);
-}
-
-function clock(iso, sameDayAs = new Date()) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const opts = { hour: "2-digit", minute: "2-digit" };
-  if (d.toDateString() !== new Date(sameDayAs).toDateString()) opts.weekday = "short";
-  return d.toLocaleString([], opts);
 }
 
 class ThermomancerThermostatCard extends HTMLElement {
@@ -85,7 +76,7 @@ class ThermomancerThermostatCard extends HTMLElement {
 
   static getStubConfig(hass) {
     const entity = Object.keys(hass.states).find(
-      (id) => id.startsWith("climate.") && "seance_active" in hass.states[id].attributes,
+      (id) => id.startsWith("climate.") && "control_active" in hass.states[id].attributes,
     );
     return { entity: entity || "", ring_step: 0.5, button_step: 0.5, show_presets: true };
   }
@@ -141,7 +132,7 @@ class ThermomancerThermostatCard extends HTMLElement {
   }
 
   _locked() {
-    return Boolean(this._state?.attributes.seance_active) || this._state?.state === "unavailable";
+    return this._state?.state === "unavailable";
   }
 
   _fraction(value) {
@@ -257,8 +248,6 @@ class ThermomancerThermostatCard extends HTMLElement {
         .target { font-size: 56px; line-height: 1.05; font-weight: 400; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
         .target sup { font-size: 22px; margin-left: 2px; vertical-align: super; }
         .room { font-size: 14px; color: var(--secondary-text-color); }
-        .badge { margin-top: 10px; max-width: 100%; box-sizing: border-box; text-align: center; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; color: #fff; background: ${SEANCE_COLOR}; display: none; }
-        .seance .badge, .planned .badge { display: inline-block; }
         /* The ring's ends sit at 135° and 45° (y ≈ 157 of 180 in the view). The steppers go between
            them, side by side under the numbers, small enough to clear the end caps at any width. */
         .steppers { position: absolute; left: 0; right: 0; top: 80%; display: flex; justify-content: center; gap: clamp(8px, 5%, 16px); }
@@ -269,12 +258,9 @@ class ThermomancerThermostatCard extends HTMLElement {
         .row button { width: auto; height: 36px; border-radius: 18px; padding: 0 16px; font-size: 14px; }
         .row button.on { background: var(--ring); border-color: var(--ring); color: #fff; }
         .note { margin-top: 8px; font-size: 12px; color: var(--secondary-text-color); text-align: center; min-height: 0; }
-        .seance .fill { filter: drop-shadow(0 0 6px ${SEANCE_COLOR}); animation: pulse 2s ease-in-out infinite; }
-        @keyframes pulse { 50% { opacity: 0.65; } }
-        @media (prefers-reduced-motion: reduce) { .seance .fill { animation: none; } }
       </style>
       <ha-card>
-        <div class="title"><span class="name"></span><small class="ctl"></small></div>
+        <div class="title"><span class="name"></span></div>
         <div class="dial">
           <svg viewBox="0 0 200 180">
             <path class="track"></path>
@@ -292,7 +278,6 @@ class ThermomancerThermostatCard extends HTMLElement {
             <button class="plus" aria-label="Raise">+</button>
           </div>
         </div>
-        <div class="badge"></div>
         <div class="row modes">
           <button class="mode" data-mode="off">Off</button>
           <button class="mode" data-mode="heat">Heat</button>
@@ -340,22 +325,15 @@ class ThermomancerThermostatCard extends HTMLElement {
       return;
     }
     const a = st.attributes;
-    const seance = Boolean(a.seance_active);
     const off = st.state === "off";
     const target = this._target();
-    const color = seance
-      ? SEANCE_COLOR
-      : off
-        ? "var(--state-climate-off-color, #8a8a8a)"
-        : "var(--state-climate-heat-color, #ff8100)";
+    const color = off
+      ? "var(--state-climate-off-color, #8a8a8a)"
+      : "var(--state-climate-heat-color, #ff8100)";
     this._root.style.setProperty("--ring", color);
-    const planned = !seance && Boolean(a.seance_planned_start);
-    this._root.classList.toggle("seance", seance);
-    this._root.classList.toggle("planned", planned);
     this._root.classList.toggle("locked", this._locked());
 
     $(".name").textContent = cfg.name || a.friendly_name || cfg.entity;
-    $(".ctl").textContent = a.control_active ? (a.controller === "planner" ? "Predictive" : "PI") : "";
     const end = START + this._fraction(target) * SWEEP;
     $(".fill").setAttribute("d", arc(START, end));
     const now = Number(a.current_temperature);
@@ -368,16 +346,9 @@ class ThermomancerThermostatCard extends HTMLElement {
     } else dot.style.display = "none";
 
     const actions = { heating: "Heating", idle: "Idle", off: off ? "Off" : "Not controlling" };
-    $(".action").textContent = seance ? "Séance" : off ? "Off" : actions[a.hvac_action] || "";
+    $(".action").textContent = off ? "Off" : actions[a.hvac_action] || "";
     $(".target").innerHTML = `${esc(fmtTemp(target))}<sup>°C</sup>`;
     $(".room").textContent = Number.isFinite(now) ? `Room ${fmtTemp(now)} °C` : "";
-    const phase = a.seance_phase === "recovering" ? "reheating" : "running";
-    $(".badge").textContent = seance
-      ? `Séance ${phase} · until ${clock(a.seance_until)}`
-      : planned
-        ? `Séance planned · ${clock(a.seance_planned_start)}–${clock(a.seance_until, a.seance_planned_start)}`
-        : "";
-
     const locked = this._locked();
     const [min, max] = this._range();
     $(".minus").disabled = locked || target <= min;
@@ -400,9 +371,10 @@ class ThermomancerThermostatCard extends HTMLElement {
     }
 
     let note = "";
-    if (seance) note = "Controls are locked while the séance runs.";
-    else if (a.blocked_reason && BLOCKED[a.blocked_reason]) note = BLOCKED[a.blocked_reason];
+    if (a.blocked_reason && BLOCKED[a.blocked_reason]) note = BLOCKED[a.blocked_reason];
+    else if (a.safety_rule === "airco_cooling") note = "Radiator shut while the airco cools";
     else if (a.safety_rule) note = `Safety: ${String(a.safety_rule).replace("_", " ")}`;
+    else if (a.preheating) note = "Preheating for the schedule";
     $(".note").textContent = note;
   }
 }
