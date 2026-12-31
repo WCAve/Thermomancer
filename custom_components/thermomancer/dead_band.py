@@ -2,8 +2,8 @@
 
 A valve passes nothing at all below some opening (between about 10% and 25% on the
 radiators measured so far). The test shuts the valve until the TRV's own reading has
-settled, then opens it a little further every 20 minutes until that reading rises: heat
-came through, so the step before gave none. No HA imports.
+settled, then opens it a little further every so often (20 minutes by default) until that
+reading rises: heat came through, so the step before gave none. No HA imports.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ SETTLE_MAX = timedelta(minutes=90)
 FIRST = 4  # percent open
 STEP = 2
 LAST = 40
-HOLD = timedelta(minutes=20)
 RISE = 1.0  # °C above the lowest reading since the steps began
 
 
@@ -30,6 +29,7 @@ class DeadBandTest:
     """One run of the test. Call `step` every minute until `finished`."""
 
     last: int = LAST  # never opens further than this
+    hold: timedelta = timedelta(minutes=20)  # how long it waits at each opening
     finished: bool = field(default=False, init=False)
     # The dead band in percent; None when the reading never rose.
     result: int | None = field(default=None, init=False)
@@ -56,8 +56,8 @@ class DeadBandTest:
             self.result = self.level - STEP
             return self._finish()
         if valve != self.level:
-            self._level_since = now  # not there yet: this step's 20 minutes start later
-        elif now - self._level_since >= HOLD:
+            self._level_since = now  # not there yet: this step's wait starts later
+        elif now - self._level_since >= self.hold:
             if self.level + STEP > self.last:
                 return self._finish()
             self.level += STEP

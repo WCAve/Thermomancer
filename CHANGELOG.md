@@ -6,6 +6,20 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a3] - 2026-12-31
+
+### Added
+
+- **An opening the valve always keeps**, also when no heat is needed: *Valve opening without
+  heating*, per room, 0% by default. An open window, a cooling air conditioner, a room above
+  27 °C and the dead band measurement still shut the valve.
+- **The dead band measurement's wait per step** is a setting per room (5 to 120 minutes, 20 by
+  default).
+
+### Changed
+
+- *Smallest valve opening* is now called *Smallest valve opening while heating*.
+
 ## [1.0.0a2] - 2026-12-31
 
 ### Added

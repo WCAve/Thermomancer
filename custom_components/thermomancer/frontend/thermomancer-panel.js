@@ -290,7 +290,9 @@ class ThermomancerPanel extends HTMLElement {
     const signed = (v) => `${v >= 0 ? "+" : "−"}${fmt(Math.abs(v), 0, "%")}`;
     const opening = (heat, valve, dead) =>
       heat <= 0
-        ? "Nothing asked, so the valve stays shut."
+        ? valve > 0
+          ? `Nothing asked, so the valve stays at the ${pct(valve)} it always keeps open.`
+          : "Nothing asked, so the valve stays shut."
         : `${pct(heat)} of full heat → ${pct(valve)} open <small>(the valve gives no heat up to ${pct(dead)}, so it starts above that)</small>.`;
     const cap = w.quiet_cap != null && w.valve >= w.quiet_cap - 0.5
       ? `<p>Capped at ${pct(w.quiet_cap)}: the room sensor has been silent for over an hour while the TRV's reading moved, so it may have died.</p>`
@@ -312,7 +314,7 @@ class ThermomancerPanel extends HTMLElement {
       };
       body = `<p>${esc(rules[w.rule] || `Safety rule: ${w.rule}`)}</p>`;
     } else if (w.by === "dead_band_test") {
-      body = `<p>Measuring from which opening the radiator gives heat. ${w.settling ? "The valve is shut until the radiator has cooled down." : `Now trying ${pct(w.valve)}; it opens a little further every 20 minutes until the radiator warms up.`}</p>`;
+      body = `<p>Measuring from which opening the radiator gives heat. ${w.settling ? "The valve is shut until the radiator has cooled down." : `Now trying ${pct(w.valve)}; it opens a little further every ${w.step_minutes} minutes until the radiator warms up.`}</p>`;
     } else if (w.by === "control" && w.pi) {
       const p = w.pi;
       const short = w.target - w.room;
@@ -339,7 +341,7 @@ class ThermomancerPanel extends HTMLElement {
       ${table([
         ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],
         ["Valve opens at", `${fmt(c.dead_band, 0, "%")} <small>${c.dead_band_set ? "set in the room's settings" : "standard"}</small> <button id="measure">${c.measuring_dead_band ? "Stop measuring" : "Measure"}</button>`],
-        ["Valve limits", `${c.valve_min > 0 ? `at least ${fmt(c.valve_min, 0, "%")} when open` : "no minimum"}, ${c.valve_max < 100 ? `at most ${fmt(c.valve_max, 0, "%")}` : "no maximum"}`],
+        ["Valve limits", `${c.valve_idle > 0 ? `always ${fmt(c.valve_idle, 0, "%")} open, ` : ""}${c.valve_min > 0 ? `at least ${fmt(c.valve_min, 0, "%")} when heating` : "no minimum"}, ${c.valve_max < 100 ? `at most ${fmt(c.valve_max, 0, "%")}` : "no maximum"}`],
         ...(c.use_schedule
           ? [["Next change", ago(c.next_change)], ["Preheat", c.preheat_minutes ? duration(c.preheat_minutes) : "off"], ...sched]
           : [["Schedule", "off <small>holds what you set; switch on in the room's settings</small>"]]),

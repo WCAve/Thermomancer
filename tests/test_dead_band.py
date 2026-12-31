@@ -18,11 +18,13 @@ BUTTON = "button.woonkamer_measure_dead_band"
 START = datetime(2026, 12, 31, 9, 0)
 
 
-def _run(opens_at: float, last: int = 40, start: float = 40.0, stuck: int = 0) -> DeadBandTest:
+def _run(
+    opens_at: float, last: int = 40, start: float = 40.0, stuck: int = 0, hold: int = 20
+) -> DeadBandTest:
     """Run the test on a radiator that gets heat above `opens_at` percent."""
-    test = DeadBandTest(last=last)
+    test = DeadBandTest(last=last, hold=timedelta(minutes=hold))
     reading, valve = start, 0
-    for minute in range(12 * 60):
+    for minute in range(24 * 60):
         reading += ((50.0 if valve > opens_at else 21.0) - reading) * 0.05
         level = test.step(START + timedelta(minutes=minute), 20.0, round(reading, 1), valve)
         if test.finished:
@@ -49,6 +51,11 @@ def test_it_stays_below_the_largest_opening() -> None:
 def test_a_valve_that_does_not_move_yet_is_waited_for() -> None:
     """Writes that don't get through for hours mustn't count as openings without heat."""
     assert _run(10, stuck=5 * 60).result == 10
+
+
+@pytest.mark.parametrize("hold", [10, 60])
+def test_the_wait_per_step_is_configurable(hold: int) -> None:
+    assert _run(16, hold=hold).result == 16
 
 
 async def _press(hass: HomeAssistant) -> None:
@@ -169,11 +176,58 @@ async def test_the_opening_stays_within_the_limits(hass: HomeAssistant, freezer)
     assert home.valve() == 100  # frost protection ignores the limit
 
 
+async def test_the_wait_comes_from_the_rooms_settings(hass: HomeAssistant, freezer) -> None:
+    entry, room_id, home = await _measuring(hass, freezer, dead_band_step_minutes=45)
+    room = entry.runtime_data.rooms[room_id]
+    assert "every 45 minutes" in _message(hass, room_id)
+    openings = []
+    for _ in range(180):
+        hass.states.async_set("sensor.room_temp", "20.0", force_update=True)
+        await tick(hass, freezer)
+        openings.append(home.valve())
+    assert room.dead_band_test is not None
+    assert 45 <= openings.count(4) <= 47
+    assert 45 <= openings.count(6) <= 47
+
+
+async def test_an_opening_the_valve_always_keeps(hass: HomeAssistant, freezer) -> None:
+    entry, room_id, home = await setup(hass, learn_only=False, valve_idle_opening=8)
+    room = entry.runtime_data.rooms[room_id]
+    await _set_target(hass, 18.0)  # the room is at 20 °C
+    await tick(hass, freezer)
+    assert home.valve() == 8
+    assert hass.states.get(CLIMATE).attributes["hvac_action"] == "idle"
+    assert room.valve_for(1) == 13  # heating still starts past the dead band
+    await _set_target(hass, 22.0)
+    await tick(hass, freezer)
+    assert home.valve() > 13
+    assert hass.states.get(CLIMATE).attributes["hvac_action"] == "heating"
+    # An open window still shuts it, and measuring the dead band too.
+    hass.states.async_set("binary_sensor.window", "on")
+    await tick(hass, freezer)
+    assert home.valve() == 0
+    hass.states.async_set("binary_sensor.window", "off")
+    await tick(hass, freezer)
+    await _press(hass)
+    assert home.valve() == 0
+
+
+async def test_the_smallest_openings_go_together(hass: HomeAssistant) -> None:
+    entry, room_id, _ = await setup(
+        hass, learn_only=False, valve_idle_opening=25, valve_min_opening=20
+    )
+    room = entry.runtime_data.rooms[room_id]
+    assert (room.valve_for(0), room.valve_for(1), room.valve_for(100)) == (25, 25, 100)
+
+
 def test_the_form_refuses_limits_that_make_no_sense() -> None:
     ok = {"comfort_min": 17, "comfort_max": 24}
     assert _validate_room(ok) == {}
     assert _validate_room(ok | {"valve_min_opening": 50, "valve_max_opening": 40}) == {
         "valve_min_opening": "valve_limits"
+    }
+    assert _validate_room(ok | {"valve_idle_opening": 50, "valve_max_opening": 40}) == {
+        "valve_idle_opening": "valve_limits"
     }
     too_low = {"valve_max_opening": "valve_max_in_dead_band"}
     assert _validate_room(ok | {"valve_max_opening": 12}) == too_low

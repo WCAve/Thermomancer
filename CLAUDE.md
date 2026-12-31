@@ -31,7 +31,8 @@ it back unless the user asks.
 - The PI works in heat share and goes through a valve curve (`valve_for_heat`) that gives
   nothing up to the room's dead band (the room option `valve_dead_band`, else 12%). Safety and
   cap openings are heat shares too. The room's
-  `valve_min_opening` and `valve_max_opening` limit every opening except frost protection and
+  `valve_min_opening`, `valve_idle_opening` (kept when no heat is asked) and
+  `valve_max_opening` limit every opening except safety rules and
   the dead band test's small steps (which do respect the maximum). Leave its gains alone unless recordings show a problem.
 - The thermostat's Off holds `comfort_min`; Heat holds the temperature the user set. A
   schedule only applies when the user switched on *Follow a schedule* (`use_schedule`, off by
