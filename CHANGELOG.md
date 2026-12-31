@@ -6,6 +6,13 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a6] - 2026-12-31
+
+### Added
+
+- **An icon**: Thermomancer now shows its own icon in Home Assistant (2026.3 or newer) instead of
+  "icon not available".
+
 ## [1.0.0a5] - 2026-12-31
 
 ### Added
