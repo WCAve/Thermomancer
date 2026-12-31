@@ -36,7 +36,7 @@ async def test_the_entities_show_the_settings(hass: HomeAssistant) -> None:
         "largest_valve_opening": 100,
         "smallest_valve_opening_while_heating": 0,
         "valve_opening_without_heating": 0,
-        "dead_band_measurement_wait_per_step": 20,
+        "dead_band_measurement_wait_per_step": 40,
     }.items():
         assert float(hass.states.get(f"number.woonkamer_{name}").state) == value, name
     for name, state in {

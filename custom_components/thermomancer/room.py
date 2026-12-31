@@ -971,8 +971,8 @@ class Room:
         )
         self.notify(
             "Measuring from which opening the radiator gives heat. The valve stays shut until "
-            "the radiator has cooled down (at most 90 minutes) and then opens a little further "
-            f"every {self.dead_band_step} minutes. That takes a few hours, and the room "
+            "the radiator has cooled down (at most 3 hours) and then opens a little further "
+            f"every {self.dead_band_step} minutes. That can take most of a day, and the room "
             "cools meanwhile. Changing the thermostat or pressing the button again stops it.",
             topic="dead_band",
         )

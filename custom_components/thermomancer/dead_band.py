@@ -1,9 +1,13 @@
 """Measure a radiator valve's dead band: the largest opening that gives no heat.
 
-A valve passes nothing at all below some opening (between about 10% and 25% on the
-radiators measured so far). The test shuts the valve until the TRV's own reading has
-settled, then opens it a little further every so often (20 minutes by default) until that
-reading rises: heat came through, so the step before gave none. No HA imports.
+A valve passes nothing at all below some opening. The test shuts the valve until the
+radiator has cooled down, then opens it a little further every so often (40 minutes by
+default) until the TRV's own reading rises: heat came through, so the step before gave none.
+
+How a Sonoff TRVZB reports (from recordings): in steps of 0.1 °C, but by itself only once the
+reading has moved 0.5 °C. It also reports 1-2 seconds after every valve change. So the
+threshold is 0.5 °C, silence says little for the first half hour, and what a step did may only
+show just after the next one began. Heat takes 10-30 minutes to reach the sensor. No HA imports.
 """
 
 from __future__ import annotations
@@ -14,14 +18,17 @@ from datetime import datetime, timedelta
 
 # Settled: changed no more than SETTLE_CHANGE over SETTLE_WINDOW, and within SETTLE_ABOVE of
 # the room. After SETTLE_MAX the test goes on regardless.
-SETTLE_WINDOW = timedelta(minutes=15)
-SETTLE_CHANGE = 0.3  # °C
-SETTLE_ABOVE = 4.0  # °C
-SETTLE_MAX = timedelta(minutes=90)
+SETTLE_WINDOW = timedelta(minutes=40)
+SETTLE_CHANGE = 0.5  # °C
+SETTLE_ABOVE = 2.0  # °C
+SETTLE_MAX = timedelta(hours=3)
 FIRST = 4  # percent open
 STEP = 2
 LAST = 40
-RISE = 1.0  # °C above the lowest reading since the steps began
+RISE = 0.5  # °C above the lowest reading since the steps began, also relative to the room
+# A rise this soon after a step is from the step before: the TRV reports right after a valve
+# change, and new heat takes minutes to reach it.
+TOO_SOON = timedelta(seconds=90)
 
 
 @dataclass
@@ -29,31 +36,45 @@ class DeadBandTest:
     """One run of the test. Call `step` every minute until `finished`."""
 
     last: int = LAST  # never opens further than this
-    hold: timedelta = timedelta(minutes=20)  # how long it waits at each opening
+    hold: timedelta = timedelta(minutes=40)  # how long it waits at each opening
     finished: bool = field(default=False, init=False)
     # The dead band in percent; None when the reading never rose.
     result: int | None = field(default=None, init=False)
     level: int = field(default=0, init=False)
     _began: datetime | None = field(default=None, init=False)
-    _baseline: float | None = field(default=None, init=False)
+    # The lowest reading since the steps began, and the lowest difference with the room.
+    _low: float | None = field(default=None, init=False)
+    _low_above: float = field(default=0.0, init=False)
+    # The last reading, and its difference with the room when it came in: a reading can be
+    # an hour old, so it is only compared with the room of that moment.
+    _reading: float | None = field(default=None, init=False)
+    _above: float = field(default=0.0, init=False)
     _level_since: datetime | None = field(default=None, init=False)
     _history: deque[tuple[datetime, float]] = field(
-        default_factory=lambda: deque(maxlen=30), init=False
+        default_factory=lambda: deque(maxlen=60), init=False
     )
 
     @property
     def settling(self) -> bool:
         """True while the valve is shut and the radiator still has to cool down."""
-        return self._baseline is None
+        return self._low is None
 
     def step(self, now: datetime, room: float, radiator: float, valve: float | None) -> int:
         """The opening for this minute. `valve` is the last opening that reached the TRV."""
-        if self._baseline is None:
+        if radiator != self._reading:
+            self._reading, self._above = radiator, radiator - room
+        if self._low is None:
             return self._settle(now, room, radiator)
         assert self._level_since is not None
-        self._baseline = min(self._baseline, radiator)
-        if radiator - self._baseline >= RISE:
-            self.result = self.level - STEP
+        too_soon = valve != self.level or now - self._level_since <= TOO_SOON
+        if too_soon and self.level == FIRST:
+            # The first step brings a fresh reading: start from that.
+            self._low, self._low_above = radiator, self._above
+        self._low = min(self._low, radiator)
+        self._low_above = min(self._low_above, self._above)
+        # Both: sunshine warms the room and the TRV alike, and a cooling room isn't heat.
+        if min(radiator - self._low, self._above - self._low_above) >= RISE - 0.01:
+            self.result = max(0, self.level - (2 * STEP if too_soon else STEP))
             return self._finish()
         if valve != self.level:
             self._level_since = now  # not there yet: this step's wait starts later
@@ -71,14 +92,14 @@ class DeadBandTest:
         window = [v for t, v in self._history if now - t <= SETTLE_WINDOW]
         settled = (
             waited >= SETTLE_WINDOW
-            and max(window) - min(window) <= SETTLE_CHANGE
+            and max(window) - min(window) <= SETTLE_CHANGE + 0.01
             and radiator - room <= SETTLE_ABOVE
         )
         if not settled and waited < SETTLE_MAX:
             return 0
         if self.last < FIRST:
             return self._finish()
-        self._baseline = radiator
+        self._low, self._low_above = radiator, self._above
         self._level_since = now
         self.level = FIRST
         return self.level
