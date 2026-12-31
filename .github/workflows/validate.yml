@@ -26,5 +26,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Remove once Thermomancer has a brand icon.
-          ignore: brands
