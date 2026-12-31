@@ -31,9 +31,6 @@ ROOM_DATA = {
 }
 
 
-FAKE_ENTITIES = {"climate.trv", "number.valve_open", "number.valve_close"}
-
-
 class FakeHome:
     """Fake TRV, valve and thermostat that follow service calls."""
 

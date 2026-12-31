@@ -31,6 +31,7 @@ from .const import (
     CONF_COMFORT_TEMPERATURE,
     CONF_DEAD_BAND_STEP,
     CONF_ECO_TEMPERATURE,
+    CONF_EXERCISE_VALVE,
     CONF_HEAT_SOURCES,
     CONF_HUMIDITY_SENSOR,
     CONF_INSIDE_DOORS,
@@ -104,6 +105,11 @@ WATCHDOG_AFTER = timedelta(minutes=10)
 RESTORE_TIMEOUT = 20
 # Home Assistant gives all shutdown jobs 20 seconds together; stay inside that.
 SHUTDOWN_RESTORE_TIMEOUT = 15
+# A valve that hasn't moved for this long is exercised, between 10:00 and 20:00: fully open
+# and shut, each for this long once the TRV has taken it.
+EXERCISE_AFTER = timedelta(days=7)
+EXERCISE_HOURS = range(10, 20)
+EXERCISE_HOLD = timedelta(minutes=2)
 # An outside change to the TRV is put right; this many within CONFLICT_WINDOW and
 # Thermomancer gives up and leaves the room in frost protection.
 CONFLICT_LIMIT = 3
@@ -240,6 +246,12 @@ class Room:
         self._act_now = False
         # Measuring the valve's dead band, while that runs (started by the user).
         self.dead_band_test: DeadBandTest | None = None
+        # Keeping the valve from seizing up: where it was last put, since when it is there,
+        # and the openings still to visit while it is being exercised.
+        self.valve_at: float | None = None
+        self.valve_moved_at: datetime = dt_util.now()
+        self._exercise: list[float] = []
+        self._exercise_since: datetime | None = None
         # Health
         self.issues: set[str] = set()
         self._trv_missing_since: datetime | None = None
@@ -292,6 +304,7 @@ class Room:
         self.preheat = timedelta(minutes=number(data, CONF_PREHEAT))
         self.use_schedule = switch(data, CONF_USE_SCHEDULE)
         self.window_detection = switch(data, CONF_WINDOW_DETECTION)
+        self.exercise_valve = switch(data, CONF_EXERCISE_VALVE)
         self.warn_unreachable = switch(data, CONF_WARN_UNREACHABLE)
         self.learn_only = switch(data, CONF_LEARN_ONLY)
 
@@ -836,9 +849,12 @@ class Room:
             self._act_now = True
             self.why = {"by": "safety", "rule": rule, "valve": forced}
             self._stop_dead_band_test(f"a safety rule took over ({rule.replace('_', ' ')})")
+            self._exercise = []
             await self._write_valve(forced, now)
             return
         if self.dead_band_test is not None and await self._run_dead_band_test(now, r):
+            return
+        if await self._run_exercise(now):
             return
         due = (
             self._act_now
@@ -898,6 +914,35 @@ class Room:
         }
         self.save_state()  # the PI's integral survives a restart
         return self.valve_for(heat)
+
+    async def _run_exercise(self, now: datetime) -> bool:
+        """Move a valve that sat still for a week fully open and shut, so it doesn't seize.
+
+        Only in the daytime (the motor makes noise). True while it is busy; heating waits.
+        """
+        if not self.exercise_valve:
+            self._exercise = []
+            return False
+        if not self._exercise:
+            still = now - self.valve_moved_at
+            if still < EXERCISE_AFTER or now.hour not in EXERCISE_HOURS:
+                return False
+            _LOGGER.info("%s: exercising the valve after %d days", self.name, still.days)
+            # The far end first, so the valve makes its full stroke.
+            self._exercise = [0.0, 100.0] if (self._last_written or 0) > 50 else [100.0, 0.0]
+            self._exercise_since = None
+        elif self._exercise_since is not None and now - self._exercise_since >= EXERCISE_HOLD:
+            self._exercise.pop(0)
+            self._exercise_since = None
+            if not self._exercise:
+                return False
+        valve = self._exercise[0]
+        self.why = {"by": "exercise", "valve": valve}
+        self._act_now = True  # heating decides afresh afterwards
+        await self._write_valve(valve, now)
+        if self._exercise_since is None and self._last_written == valve:
+            self._exercise_since = now
+        return True
 
     # ------------------------------------------------------------ dead band test
 
@@ -1027,6 +1072,7 @@ class Room:
 
     def _control_reset(self) -> None:
         """Decide afresh. The PI's integral stays: it holds what the room needs."""
+        self._exercise = []
         self._last_control = None
         self._wish = None
 
@@ -1180,6 +1226,11 @@ class Room:
         self._write_ok()
         self._last_written = value
         self._last_write_at = now
+        if self.valve_at != value:
+            if self.valve_at is not None:
+                self.valve_moved_at = now
+            self.valve_at = value
+            self.save_state()
 
     def _write_failed(self, err: Exception, what: str) -> None:
         self.write_failures += 1

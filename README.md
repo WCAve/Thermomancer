@@ -36,7 +36,7 @@ A room's settings are entities, under *Configuration* on its device page (Settin
 - **Temperatures:** *Comfort temperature*, *Eco temperature*, *Never colder than* and *Never warmer than*.
 - **Valve:** *Dead band*, *Valve opening without heating*, *Smallest valve opening while heating*, *Largest valve opening*, and *Dead band measurement wait per step*.
 - **Schedule:** *Follow a schedule* and *Preheat time for the schedule*.
-- **Other:** *Detect open windows*, *Warn when the target can't be reached* and *Only record*.
+- **Other:** *Detect open windows*, *Exercise the valve*, *Warn when the target can't be reached* and *Only record*.
 
 Settings that contradict each other, such as a comfort temperature above *Never warmer than*, are refused with a message. The room's form (⋮ → Reconfigure) is only for its name and devices. A new room starts heating with the standard settings; switch on *Only record* if it shouldn't.
 
@@ -78,6 +78,10 @@ Three settings per room say how far the valve may open:
 - *Largest valve opening*: heating never opens the valve further.
 
 An open window, a cooling air conditioner, a room above 27 °C and the dead band measurement still shut the valve fully, and so does frost protection of the TRV when Thermomancer lets go of it. The largest opening can keep a strong radiator quiet or stop it from overheating the room. A room below 12 °C still opens it fully. By default there are no limits (0%, 0% and 100%).
+
+### Exercising the valve
+
+A radiator valve that stays in one place for months, such as shut all summer, can get stuck. When a valve hasn't moved at all for 7 days, Thermomancer moves it fully open and shut once, about 2 minutes each, between 10:00 and 20:00, also with the thermostat Off. It ignores *Largest valve opening*, because the point is a full stroke. It waits while a safety rule holds the valve (an open window, a cooling air conditioner, a room above 27 °C) and runs as soon as that ends. Switch it off per room with *Exercise the valve*. A room set to *Only record* is left alone.
 
 ### How Thermomancer holds a TRV
 

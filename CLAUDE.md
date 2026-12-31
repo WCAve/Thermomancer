@@ -49,6 +49,8 @@ it back unless the user asks.
 - Thermomancer never writes to an air conditioner (room option `airco`). While it cools, the
   valve is shut (`airco_cooling` in `apply_safety`); only frost protection goes before that.
 - Database work runs in the executor, never on the event loop.
+- A valve that sat still for a week is exercised (`_run_exercise`), after the safety rules and
+  never around them.
 - Room settings are entities (`settings.py`, `number.py`, `switch.py`), stored in the subentry
   and applied by the running room without a reload. The room form is only for name and devices,
   and the panel only shows things: don't put settings in either.

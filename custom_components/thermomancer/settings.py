@@ -17,6 +17,7 @@ from .const import (
     CONF_COMFORT_TEMPERATURE,
     CONF_DEAD_BAND_STEP,
     CONF_ECO_TEMPERATURE,
+    CONF_EXERCISE_VALVE,
     CONF_LEARN_ONLY,
     CONF_PREHEAT,
     CONF_USE_SCHEDULE,
@@ -60,6 +61,7 @@ NUMBERS: dict[str, NumberSetting] = {
 SWITCHES: dict[str, tuple[bool, str]] = {
     CONF_USE_SCHEDULE: (False, "mdi:calendar-clock"),
     CONF_WINDOW_DETECTION: (True, "mdi:window-open-variant"),
+    CONF_EXERCISE_VALVE: (True, "mdi:arm-flex-outline"),
     CONF_WARN_UNREACHABLE: (True, "mdi:bell-outline"),
     CONF_LEARN_ONLY: (False, "mdi:eye-outline"),
 }
@@ -67,7 +69,9 @@ SETTINGS = frozenset((*NUMBERS, *SWITCHES))
 # Applied by the running room; any other change reloads Thermomancer.
 LIVE_SETTINGS = SETTINGS - {CONF_LEARN_ONLY}
 # Changing these doesn't change what the valve should do now.
-QUIET_SETTINGS = frozenset((CONF_DEAD_BAND_STEP, CONF_WARN_UNREACHABLE, CONF_WINDOW_DETECTION))
+QUIET_SETTINGS = frozenset(
+    (CONF_DEAD_BAND_STEP, CONF_EXERCISE_VALVE, CONF_WARN_UNREACHABLE, CONF_WINDOW_DETECTION)
+)
 
 
 def number(data: Mapping[str, Any], key: str) -> float:
