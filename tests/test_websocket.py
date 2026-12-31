@@ -40,7 +40,6 @@ async def test_rooms_and_history(
     assert room["entities"]["climate"] == "climate.woonkamer"
     assert room["entities"]["valve"] == "sensor.woonkamer_valve_position"
     assert room["control"]["dead_band"] == 12
-    assert room["control"]["preheat_minutes"] == 0
     assert room["samples"] >= 30 * 60
     assert room["control"]["blocked"] == "learn_only"
     assert msg["result"]["database"]["bytes"] > 0

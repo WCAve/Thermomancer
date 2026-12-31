@@ -49,6 +49,9 @@ it back unless the user asks.
 - Thermomancer never writes to an air conditioner (room option `airco`). While it cools, the
   valve is shut (`airco_cooling` in `apply_safety`); only frost protection goes before that.
 - Database work runs in the executor, never on the event loop.
+- Room settings are entities (`settings.py`, `number.py`, `switch.py`), stored in the subentry
+  and applied by the running room without a reload. The room form is only for name and devices,
+  and the panel only shows things: don't put settings in either.
 - Keep `strings.json`, `translations/en.json` and `translations/nl.json` in sync.
 
 ## Layout
@@ -58,6 +61,7 @@ it back unless the user asks.
   - `store.py`: the recorded `Row` and the SQLite observation store (`/config/thermomancer/observations.db`), nightly pruning, moves a corrupt file aside
   - `controller.py`: schedule, PI controller, valve curve and safety rules, pure Python, unit-tested
   - `climate.py`: the room thermostat entity and the `set_schedule` service
+  - `settings.py`: the room settings that are entities: defaults, ranges and checks, pure Python, unit-tested
   - `dead_band.py`: the dead band test (started by the user with a button), pure Python, unit-tested
   - `history.py`: downsampling, segments and gaps for charts, CSV export, pure Python, unit-tested
   - `websocket_api.py`: `thermomancer/rooms`, `thermomancer/history`, `thermomancer/export` for the frontend

@@ -123,18 +123,6 @@ async def test_the_out_of_reach_warning_can_be_switched_off(hass: HomeAssistant,
     assert notification not in hass.data["persistent_notification"]
 
 
-def test_the_room_form_offers_the_out_of_reach_warning() -> None:
-    """On for new rooms and rooms from before the option; a room's Off is kept."""
-    from custom_components.thermomancer.config_flow import _room_schema
-
-    def default(data: dict) -> bool:
-        key = next(k for k in _room_schema(data).schema if k == "warn_unreachable")
-        return key.default()
-
-    assert default({}) is True
-    assert default({"warn_unreachable": False}) is False
-
-
 async def test_the_dead_band_is_a_setting(hass: HomeAssistant) -> None:
     entry, room_id, _ = await setup(hass, learn_only=False, valve_dead_band=18)
     room = entry.runtime_data.rooms[room_id]

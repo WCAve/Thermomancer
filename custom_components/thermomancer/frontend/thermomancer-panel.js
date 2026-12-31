@@ -193,7 +193,6 @@ class ThermomancerPanel extends HTMLElement {
         this._load();
       }),
     );
-    root.getElementById("measure")?.addEventListener("click", () => this._measure(room));
     root.getElementById("export")?.addEventListener("click", () => this._export());
   }
 
@@ -203,7 +202,6 @@ class ThermomancerPanel extends HTMLElement {
       this._why(room),
       this._telemetry(room, hist),
       this._timeline(hist),
-      this._controller(room),
       this._health(room, hist),
       this._exportSection(),
     ].join("");
@@ -224,6 +222,7 @@ class ThermomancerPanel extends HTMLElement {
       ["Other heat", fmt(r.power, 0, " W")],
       ["Window", r.window_detected ? "open <small>(detected from the temperature drop)</small>" : r.window_open ? "open" : "closed"],
       ["Target", `${fmt(c.target, 1, " °C")} <small>${esc(c.preset || (c.override_until ? `manual until ${ago(c.override_until)}` : c.use_schedule ? "" : "manual"))}</small>`],
+      ...(c.use_schedule ? [["Next change", ago(c.next_change)]] : []),
       ["Heating", esc(control) + (c.safety_rule ? ` <small>(safety: ${esc(c.safety_rule)})</small>` : "")],
       ["Issues", room.issues.length ? `<span class="issues">${room.issues.map(esc).join(", ")}</span>` : "none"],
     ])}</section>`;
@@ -332,29 +331,6 @@ class ThermomancerPanel extends HTMLElement {
     }
     const valve = room.readings?.valve;
     return `<section><h2>Why the valve is at ${valve != null ? pct(valve) : "–"}</h2>${body}</section>`;
-  }
-
-  _controller(room) {
-    const c = room.control;
-    const sched = c.schedule.map((e) => [esc(e.time), `${esc(e.preset)} <small>${esc(e.days.length === 7 ? "every day" : e.days.join(", "))}</small>`]);
-    return `<section><h2>Controller</h2>
-      ${table([
-        ["Presets", Object.entries(c.presets).map(([k, v]) => `${esc(k)} ${fmt(v, 1, " °C")}`).join(" · ")],
-        ["Valve opens at", `${fmt(c.dead_band, 0, "%")} <small>${c.dead_band_set ? "set in the room's settings" : "standard"}</small> <button id="measure">${c.measuring_dead_band ? "Stop measuring" : "Measure"}</button>`],
-        ["Valve limits", `${c.valve_idle > 0 ? `always ${fmt(c.valve_idle, 0, "%")} open, ` : ""}${c.valve_min > 0 ? `at least ${fmt(c.valve_min, 0, "%")} when heating` : "no minimum"}, ${c.valve_max < 100 ? `at most ${fmt(c.valve_max, 0, "%")}` : "no maximum"}`],
-        ...(c.use_schedule
-          ? [["Next change", ago(c.next_change)], ["Preheat", c.preheat_minutes ? duration(c.preheat_minutes) : "off"], ...sched]
-          : [["Schedule", "off <small>holds what you set; switch on in the room's settings</small>"]]),
-      ])}<span id="measure-result" class="issues"></span></section>`;
-  }
-
-  async _measure(room) {
-    try {
-      await this._hass.callService("button", "press", {}, { entity_id: room.entities.measure });
-      await this._load();
-    } catch (err) {
-      this.shadowRoot.getElementById("measure-result").textContent = err.message || String(err);
-    }
   }
 
   _health(room, hist) {

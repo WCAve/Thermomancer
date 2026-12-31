@@ -6,6 +6,19 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a4] - 2026-12-31
+
+### Changed
+
+- **A room's settings are now entities** on its device page: ten numbers (temperatures, dead
+  band, valve openings, the measurement's wait, preheat time) and four switches (follow a
+  schedule, detect open windows, warn when the target can't be reached, only record). Your
+  current values carry over. A change applies right away, without letting go of the radiator
+  valves; only *Only record* still reloads Thermomancer.
+- The room's form is only for its name and devices.
+- The panel only shows things: its *Controller* section is gone, with the Measure button (use
+  the room's *Measure dead band* button). With a schedule, *Now* shows the next change.
+
 ## [1.0.0a3] - 2026-12-31
 
 ### Added

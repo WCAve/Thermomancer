@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -49,15 +49,6 @@ from .const import (
     CONF_WINDOW_DETECTION,
     CONF_WINDOW_SENSORS,
     CONTROL_EVERY_MINUTES,
-    DEFAULT_COMFORT_MAX,
-    DEFAULT_COMFORT_MIN,
-    DEFAULT_COMFORT_TEMPERATURE,
-    DEFAULT_DEAD_BAND_STEP,
-    DEFAULT_ECO_TEMPERATURE,
-    DEFAULT_PREHEAT,
-    DEFAULT_VALVE_IDLE,
-    DEFAULT_VALVE_MAX,
-    DEFAULT_VALVE_MIN,
     DOMAIN,
     FROST_PROTECTION,
     HARD_MAX_TEMPERATURE,
@@ -69,7 +60,6 @@ from .const import (
     TRV_HOLD_SETPOINT,
 )
 from .controller import (
-    DEFAULT_DEAD_BAND,
     PRESET_AWAY,
     PRESET_COMFORT,
     PRESET_ECO,
@@ -89,6 +79,14 @@ from .health import (
     TRV_SETTING_ISSUES,
     HealthInput,
     evaluate,
+)
+from .settings import (
+    LIVE_SETTINGS,
+    QUIET_SETTINGS,
+    SETTINGS,
+    number,
+    problems,
+    switch,
 )
 from .shower import ShowerDetector
 from .store import Sample
@@ -189,34 +187,13 @@ class Room:
         self.airco_frequency: str | None = cfg.get(CONF_AIRCO_FREQUENCY)
         self.airco_power: str | None = cfg.get(CONF_AIRCO_POWER)
         self.airco_defrost: str | None = cfg.get(CONF_AIRCO_DEFROST)
-        self.comfort_min = max(
-            float(cfg.get(CONF_COMFORT_MIN, DEFAULT_COMFORT_MIN)), FROST_PROTECTION
-        )
-        self.comfort_max = min(
-            float(cfg.get(CONF_COMFORT_MAX, DEFAULT_COMFORT_MAX)), HARD_MAX_TEMPERATURE
-        )
-        self.learn_only = bool(cfg.get(CONF_LEARN_ONLY, False))
-        self.window_detection = bool(cfg.get(CONF_WINDOW_DETECTION, True))
         self.window_detector = WindowDetector()
         self.inside_doors: list[str] = cfg.get(CONF_INSIDE_DOORS, [])
         self.humidity_sensor: str | None = cfg.get(CONF_HUMIDITY_SENSOR)
         self.shower_detector = ShowerDetector()
         self._doors_were_open = False
         self._quiet_until: datetime | None = None
-        self.use_schedule = bool(cfg.get(CONF_USE_SCHEDULE, False))
-        self.preheat = timedelta(minutes=int(cfg.get(CONF_PREHEAT, DEFAULT_PREHEAT)))
-        dead = cfg.get(CONF_VALVE_DEAD_BAND)
-        self.dead_band_setting: float | None = float(dead) if dead is not None else None
-        self.valve_min = float(cfg.get(CONF_VALVE_MIN, DEFAULT_VALVE_MIN))
-        self.valve_idle = float(cfg.get(CONF_VALVE_IDLE, DEFAULT_VALVE_IDLE))
-        self.dead_band_step = int(cfg.get(CONF_DEAD_BAND_STEP, DEFAULT_DEAD_BAND_STEP))
-        self.valve_max = float(cfg.get(CONF_VALVE_MAX, DEFAULT_VALVE_MAX))
-        self.warn_unreachable = bool(cfg.get(CONF_WARN_UNREACHABLE, True))
-        self.presets = {
-            PRESET_COMFORT: float(cfg.get(CONF_COMFORT_TEMPERATURE, DEFAULT_COMFORT_TEMPERATURE)),
-            PRESET_ECO: float(cfg.get(CONF_ECO_TEMPERATURE, DEFAULT_ECO_TEMPERATURE)),
-            PRESET_AWAY: self.comfort_min,
-        }
+        self._load_settings(cfg)
         self.outdoor_sensor = outdoor_sensor
         self._record = record
         self.save_state = save_state
@@ -293,6 +270,66 @@ class Room:
         """Register an entity update callback."""
         self._listeners.append(update)
         return lambda: self._listeners.remove(update)
+
+    # ----------------------------------------------------------------- settings
+
+    def _load_settings(self, data: Mapping[str, Any]) -> None:
+        """Take the settings that are entities from the room's configuration."""
+        self.settings: dict[str, Any] = {k: v for k, v in data.items() if k in SETTINGS}
+        self.comfort_min = max(number(data, CONF_COMFORT_MIN), FROST_PROTECTION)
+        self.comfort_max = min(number(data, CONF_COMFORT_MAX), HARD_MAX_TEMPERATURE)
+        self.presets = {
+            PRESET_COMFORT: number(data, CONF_COMFORT_TEMPERATURE),
+            PRESET_ECO: number(data, CONF_ECO_TEMPERATURE),
+            PRESET_AWAY: self.comfort_min,
+        }
+        # Percent open below which the valve gives no heat.
+        self.dead_band = number(data, CONF_VALVE_DEAD_BAND)
+        self.valve_idle = number(data, CONF_VALVE_IDLE)
+        self.valve_min = number(data, CONF_VALVE_MIN)
+        self.valve_max = number(data, CONF_VALVE_MAX)
+        self.dead_band_step = int(number(data, CONF_DEAD_BAND_STEP))
+        self.preheat = timedelta(minutes=number(data, CONF_PREHEAT))
+        self.use_schedule = switch(data, CONF_USE_SCHEDULE)
+        self.window_detection = switch(data, CONF_WINDOW_DETECTION)
+        self.warn_unreachable = switch(data, CONF_WARN_UNREACHABLE)
+        self.learn_only = switch(data, CONF_LEARN_ONLY)
+
+    @callback
+    def apply_settings(self, data: Mapping[str, Any]) -> None:
+        """Use changed settings right away, without letting go of the TRV."""
+        old = self.settings
+        new = {k: v for k, v in data.items() if k in SETTINGS}
+        changed = {k for k in SETTINGS if old.get(k) != new.get(k)}
+        if not changed:
+            return
+        self._load_settings(data)
+        if self.override_target is not None:
+            self.override_target = min(
+                self.comfort_max, max(self.comfort_min, self.override_target)
+            )
+        if not self.window_detection:
+            self.window_detector.reset()
+        if not self.warn_unreachable:
+            self.dismiss("reach")
+        if self.dead_band_test is not None:
+            self.dead_band_test.hold = timedelta(minutes=self.dead_band_step)
+        if changed - QUIET_SETTINGS:
+            self.act_now("a setting was changed")
+        self.notify_listeners()
+
+    @callback
+    def change_setting(self, key: str, value: float | bool) -> None:
+        """Change one setting (its entity was used), unless it doesn't fit the others."""
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if (subentry := entry.subentries.get(self.id)) is None:
+                continue
+            data = {**subentry.data, key: value}
+            if wrong := problems(data) - problems(subentry.data):
+                raise ServiceValidationError(translation_domain=DOMAIN, translation_key=min(wrong))
+            if key in LIVE_SETTINGS:
+                self.apply_settings(data)
+            self.hass.config_entries.async_update_subentry(entry, subentry, data=data)
 
     @callback
     def notify_listeners(self) -> None:
@@ -420,9 +457,9 @@ class Room:
         self.act_now()
         self.notify_listeners()
 
-    def act_now(self) -> None:
+    def act_now(self, why: str = "the thermostat was changed") -> None:
         """Act on a new target right away instead of at the next 5-minute control step."""
-        self._stop_dead_band_test("the thermostat was changed")
+        self._stop_dead_band_test(why)
         self._act_now = True
         if self.control_active and not self._busy.locked():
             self.hass.async_create_task(self._control_now(), eager_start=False)
@@ -434,13 +471,6 @@ class Room:
             if self.control_active and self.readings is not None and not self.restore_pending:
                 await self._run_control(dt_util.now(), self.readings)
         self.notify_listeners()
-
-    @property
-    def dead_band(self) -> float:
-        """Percent open below which the valve gives no heat: the room's setting, or 12."""
-        if self.dead_band_setting is not None:
-            return self.dead_band_setting
-        return DEFAULT_DEAD_BAND
 
     def valve_for(self, heat: float) -> float:
         """The opening (percent) for this share of full heat, on the room's curve and limits."""
@@ -941,17 +971,12 @@ class Room:
             return
         self.notify(
             f"{self.name}'s radiator gives no heat up to {test.result}% open. That is now the "
-            f"room's dead band (it was {self.dead_band:g}%). You can change it in the room's "
-            "settings.",
+            f"room's dead band (it was {self.dead_band:g}%). You can change it on the room's "
+            "device page.",
             topic="dead_band",
         )
         _LOGGER.info("%s: measured a dead band of %d%%", self.name, test.result)
-        for entry in self.hass.config_entries.async_entries(DOMAIN):
-            if (subentry := entry.subentries.get(self.id)) is not None:
-                # A changed setting reloads Thermomancer, which picks heating up again.
-                self.hass.config_entries.async_update_subentry(
-                    entry, subentry, data={**subentry.data, CONF_VALVE_DEAD_BAND: test.result}
-                )
+        self.change_setting(CONF_VALVE_DEAD_BAND, test.result)
 
     def _stop_dead_band_test(self, why: str) -> None:
         if self.dead_band_test is None:
