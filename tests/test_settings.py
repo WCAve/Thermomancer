@@ -67,6 +67,19 @@ async def test_a_setting_applies_without_letting_go_of_the_trv(
     assert entry.runtime_data.rooms[room_id].valve_max == 60
 
 
+async def test_the_valve_can_always_stay_fully_open(hass: HomeAssistant, freezer) -> None:
+    _, _, home = await setup(hass, learn_only=False)
+    await _set_target(hass, 18.0)  # the room is at 20 °C
+    await tick(hass, freezer)
+    assert home.valve() == 0
+    await _number(hass, "smallest_valve_opening_while_heating", 100)
+    await _number(hass, "valve_opening_without_heating", 100)
+    assert home.valve() == 100
+    hass.states.async_set("binary_sensor.window", "on")
+    await tick(hass, freezer)
+    assert home.valve() == 0  # safety rules still shut it
+
+
 async def test_the_limits_apply_to_the_thermostat(hass: HomeAssistant, freezer) -> None:
     entry, room_id, _ = await setup(hass, learn_only=False)
     await _set_target(hass, 24.0)
