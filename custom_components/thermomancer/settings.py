@@ -54,7 +54,7 @@ NUMBERS: dict[str, NumberSetting] = {
     CONF_VALVE_IDLE: NumberSetting(0, 0, 100, 1, "%", "mdi:valve"),
     CONF_VALVE_MIN: NumberSetting(0, 0, 100, 1, "%", "mdi:valve"),
     CONF_VALVE_MAX: NumberSetting(100, 0, 100, 1, "%", "mdi:valve-open"),
-    CONF_DEAD_BAND_STEP: NumberSetting(20, 5, 120, 5, "min", "mdi:timer-outline"),
+    CONF_DEAD_BAND_STEP: NumberSetting(40, 5, 120, 5, "min", "mdi:timer-outline"),
     CONF_PREHEAT: NumberSetting(0, 0, 360, 15, "min", "mdi:clock-start"),
 }
 # Each switch: on or off by default, and its icon.

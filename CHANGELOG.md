@@ -6,6 +6,17 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a9] - 2026-12-31
+
+### Changed
+
+- **Measuring the dead band is more precise**, so a small flow counts as heat too. It used to
+  come out too high.
+  - A rise of 0.5 °C on the TRV's sensor is enough (was 1 °C), and it has to be a rise compared
+    with the room too, so sunshine doesn't count.
+  - It waits until the radiator has really cooled down (at most 3 hours, was 90 minutes).
+  - It waits 40 minutes at each opening by default (was 20).
+
 ## [1.0.0a8] - 2026-12-31
 
 ### Changed

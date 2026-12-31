@@ -20,11 +20,13 @@ START = datetime(2026, 12, 31, 9, 0)
 def _run(
     opens_at: float, last: int = 40, start: float = 40.0, stuck: int = 0, hold: int = 20
 ) -> DeadBandTest:
-    """Run the test on a radiator that gets heat above `opens_at` percent."""
+    """Run the test on a radiator that gets heat, 3 minutes later, above `opens_at` percent."""
     test = DeadBandTest(last=last, hold=timedelta(minutes=hold))
     reading, valve = start, 0
+    opened = [0.0] * 3
     for minute in range(24 * 60):
-        reading += ((50.0 if valve > opens_at else 21.0) - reading) * 0.05
+        opened.append(valve)
+        reading += ((50.0 if opened[-4] > opens_at else 21.0) - reading) * 0.05
         level = test.step(START + timedelta(minutes=minute), 20.0, round(reading, 1), valve)
         if test.finished:
             return test
@@ -61,6 +63,45 @@ def test_the_wait_per_step_is_configurable(hold: int) -> None:
     assert _run(16, hold=hold).result == 16
 
 
+def _run_like_a_trvzb(
+    opens_at: float, heat: float = 6.0, sun: float = 0.0, lag: int = 10
+) -> DeadBandTest:
+    """A small flow, felt late, and reported the way a Sonoff TRVZB does.
+
+    It reports by itself after 0.5 °C of change, and right after a valve change. `heat` is how
+    much warmer the sensor gets in the end just past the dead band, `sun` how much the room
+    warms per hour.
+    """
+    test = DeadBandTest()
+    room, sensor, reported, valve = 22.6, 27.0, 27.0, 0.0
+    opened = [0.0] * lag
+    for minute in range(24 * 60):
+        room += sun / 60
+        opened.append(valve)
+        warm = heat if opened[-1 - lag] > opens_at else 0.0
+        sensor += (room - 0.8 + warm - sensor) * 0.02
+        if abs(sensor - reported) >= 0.5:
+            reported = round(sensor, 1)
+        level = test.step(START + timedelta(minutes=minute), room, reported, valve)
+        if test.finished:
+            return test
+        if level != valve:
+            valve, reported = level, round(sensor, 1)
+    raise AssertionError("the test never finished")
+
+
+@pytest.mark.parametrize("dead_band", [4, 6, 12, 20])
+@pytest.mark.parametrize("heat", [1.5, 3.0, 20.0])
+def test_a_small_flow_is_noticed_with_a_real_trvs_reports(dead_band: int, heat: float) -> None:
+    result = _run_like_a_trvzb(dead_band, heat).result
+    assert result is not None and abs(result - dead_band) <= 2
+
+
+@pytest.mark.parametrize("sun", [0.3, -0.3])
+def test_a_room_that_warms_or_cools_is_not_heat(sun: float) -> None:
+    assert _run_like_a_trvzb(100, sun=sun).result is None
+
+
 async def _press(hass: HomeAssistant) -> None:
     await hass.services.async_call("button", "press", {"entity_id": BUTTON}, blocking=True)
     await hass.async_block_till_done()
@@ -90,11 +131,13 @@ def _message(hass: HomeAssistant, room_id: str) -> str:
 
 
 async def test_the_result_becomes_the_rooms_setting(hass: HomeAssistant, freezer) -> None:
-    entry, room_id, home = await _measuring(hass, freezer)
+    entry, room_id, home = await _measuring(hass, freezer, dead_band_step_minutes=20)
     integral = entry.runtime_data.rooms[room_id].pi_integral
     reading = 21.0
+    opened = [0.0] * 3
     for _ in range(6 * 60):
-        reading += ((33.0 if home.valve() > 16 else 21.0) - reading) * 0.1
+        opened.append(home.valve())
+        reading += ((33.0 if opened[-4] > 16 else 21.0) - reading) * 0.1
         _trv_reads(hass, round(reading, 1))
         hass.states.async_set("sensor.room_temp", "20.0", force_update=True)
         await tick(hass, freezer)

@@ -68,9 +68,11 @@ Thermomancer only reads the air conditioner; it never switches it. While it cool
 
 ## Measuring the dead band
 
-1. The valve shuts. The measurement waits until the TRV's reading has settled: at most 0.3 °C of change in 15 minutes, and no more than 4 °C above the room. After 90 minutes it goes on regardless.
+1. The valve shuts. The measurement waits until the TRV's reading has settled: at most 0.5 °C of change in 40 minutes, and no more than 2 °C above the room. After 3 hours it goes on regardless.
 2. The valve opens 4%, then 6%, 8% and so on, up to 40% or the room's *Largest valve opening*, and waits at each step.
-3. When the TRV's reading has risen 1 °C, heat came through. The step before gave none: that is the dead band.
+3. When the TRV's reading has risen 0.5 °C, heat came through. The step before gave none: that is the dead band. The rise has to show both in the reading itself and in its difference with the room, so sunshine doesn't count.
+
+A Sonoff TRVZB measures in steps of 0.1 °C, but by itself it only reports a change of 0.5 °C. It also reports right after every valve change. That is why the threshold is 0.5 °C, and why a rise that shows within 90 seconds of a step counts for the step before.
 
 ## Recordings
 
