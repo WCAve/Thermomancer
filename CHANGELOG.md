@@ -8,6 +8,13 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [1.0.0a6] - 2026-12-31
 
+### Fixed
+
+- *Valve opening without heating* and *Smallest valve opening while heating* can be set up to
+  100%. They stopped at 50% for no good reason.
+
+## [1.0.0a6] - 2026-12-31
+
 ### Added
 
 - **An icon**: Thermomancer now shows its own icon in Home Assistant (2026.3 or newer) instead of
