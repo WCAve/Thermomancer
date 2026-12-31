@@ -76,6 +76,8 @@ class DeadBandTest:
         )
         if not settled and waited < SETTLE_MAX:
             return 0
+        if self.last < FIRST:
+            return self._finish()
         self._baseline = radiator
         self._level_since = now
         self.level = FIRST

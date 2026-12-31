@@ -51,6 +51,8 @@ it back unless the user asks.
 - Database work runs in the executor, never on the event loop.
 - A valve that sat still for a week is exercised (`_run_exercise`), after the safety rules and
   never around them.
+- Don't limit or refuse the user's valve settings, even ones that give no heat: they asked for
+  that. The safety rules are what protects the home.
 - Room settings are entities (`settings.py`, `number.py`, `switch.py`), stored in the subentry
   and applied by the running room without a reload. The room form is only for name and devices,
   and the panel only shows things: don't put settings in either.

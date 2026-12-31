@@ -194,12 +194,6 @@
     },
     "preset_outside_band": {
       "message": "Comfort- en ecotemperatuur moeten tussen de twee grenzen liggen."
-    },
-    "valve_limits": {
-      "message": "De kleinste openingen kunnen niet groter zijn dan de grootste."
-    },
-    "valve_max_in_dead_band": {
-      "message": "De grootste klepopening moet boven de dode zone liggen, anders geeft de radiator nooit warmte."
     }
   },
   "issues": {
