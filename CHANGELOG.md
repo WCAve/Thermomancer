@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a14] - 2027-01-01
+
+### Changed
+
+- **The valve shuts when a room reaches its target and is still warming up.** It used to stay a
+  few percent open, which was enough to heat a small room on for another 20 to 50 minutes.
+- Above the target, the heat a room seems to need now drops four times as fast.
+
 ## [1.0.0a13] - 2027-01-01
 
 ### Fixed
