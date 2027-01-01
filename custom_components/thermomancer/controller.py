@@ -7,6 +7,7 @@ curve turns that into an opening. Safety rules wrap it.
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -122,6 +123,13 @@ class Schedule:
 # ------------------------------------------------------------- PI controller
 
 
+# The PI's integral waits while the room gets to its target within this many hours at the
+# pace of the last half hour (and at least 10 minutes of it).
+ON_ITS_WAY = 3.0
+PACE_MINUTES = 30.0
+PACE_MINUTES_MIN = 10.0
+
+
 @dataclass
 class PIController:
     """Proportional-integral control on the room temperature, in percent of full heat.
@@ -133,6 +141,10 @@ class PIController:
     (its heat loss), so it is kept across restarts rather than learned anew
     each time. With an integral time of 2.5 hours (kp / ki) a lasting shortfall is made
     up within a few hours instead of most of a day.
+
+    It doesn't grow while the room is on its way to the target (see ON_ITS_WAY): a warm-up
+    says nothing about the heat the room needs to stay there, and what it added used to keep
+    the valve open past the target. A little short and slow is better than too warm.
     """
 
     kp: float = 40.0  # % of full heat per °C below target
@@ -140,6 +152,20 @@ class PIController:
     feed_forward: float = 25.0  # % less per kW of other heat (an oven, a PC) ...
     feed_forward_max: float = 30.0  # ... but never more than this, so none blocks heating
     integral: float = 0.0
+    # The last half hour: (minutes on the controller's own clock, room temperature).
+    _recent: deque[tuple[float, float]] = field(default_factory=deque, init=False, repr=False)
+
+    def _on_its_way(self, error: float, t_room: float, minutes: float) -> bool:
+        """True when the room, at the pace of the last half hour, gets there by itself."""
+        clock = self._recent[-1][0] + minutes if self._recent else 0.0
+        self._recent.append((clock, t_room))
+        while clock - self._recent[0][0] > PACE_MINUTES:
+            self._recent.popleft()
+        since, before = self._recent[0]
+        if clock - since < PACE_MINUTES_MIN:
+            return False
+        per_hour = (t_room - before) / (clock - since) * 60
+        return 0 < error < per_hour * ON_ITS_WAY
 
     def other_heat(self, p_kw: float) -> float:
         """How much less heat to ask for because of other heat in the room (percent)."""
@@ -148,12 +174,14 @@ class PIController:
     def update(self, target: float, t_room: float, p_kw: float, minutes: float) -> float:
         """New heat share (percent of full heat) after `minutes` minutes."""
         error = target - t_room
+        on_its_way = self._on_its_way(error, t_room, minutes)
         raw = self.kp * error + self.integral - self.other_heat(p_kw)
         # Anti-windup: only integrate when not pushing against a limit, or when the
         # error points away from it.
         at_floor = raw <= 0.0
         at_ceiling = raw >= 100.0
-        if not (at_floor or at_ceiling) or (at_floor and error > 0) or (at_ceiling and error < 0):
+        pushing = (at_floor and error < 0) or (at_ceiling and error > 0)
+        if not pushing and not on_its_way:
             self.integral += self.ki * error * minutes / 60
             self.integral = min(100.0, max(-50.0, self.integral))
         return min(100.0, max(0.0, self.kp * error + self.integral - self.other_heat(p_kw)))

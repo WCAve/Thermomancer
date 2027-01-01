@@ -34,6 +34,7 @@ it back unless the user asks.
   `valve_min_opening`, `valve_idle_opening` (kept when no heat is asked) and
   `valve_max_opening` limit every opening except safety rules and
   the dead band test's small steps (which do respect the maximum). Leave its gains alone unless recordings show a problem.
+  The user would rather have a room end up a little short and fix itself slowly than overshoot.
 - The thermostat's Off holds `comfort_min`; Heat holds the temperature the user set. A
   schedule only applies when the user switched on *Follow a schedule* (`use_schedule`, off by
   default), and preheating for it only with `preheat_minutes` above 0: never add behaviour

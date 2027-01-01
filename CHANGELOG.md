@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a12] - 2027-01-01
+
+### Changed
+
+- **Rooms overshoot less after warming up.** The part of the controller that remembers how much
+  heat a room needs no longer grows while the room is already on its way to the target. It used
+  to keep the valve open after the room got there. The last few tenths of a degree take longer.
+
 ## [1.0.0a11] - 2026-12-31
 
 ### Changed

@@ -61,6 +61,41 @@ def test_pi_controller() -> None:
     assert last > first
 
 
+# Slaapkamer warming up to 22 °C on 1 January 2027, every 5 minutes. It went on to 22.6 °C.
+WARM_UP = (
+    *(20.37, 20.42, 20.58, 20.76, 20.93, 21.06, 21.15, 21.22, 21.31, 21.37, 21.43, 21.52, 21.59),
+    *(21.66, 21.73, 21.79, 21.85, 21.90, 21.94, 21.99, 22.04, 22.09, 22.14, 22.18, 22.23, 22.28),
+)
+
+
+def test_a_warm_up_does_not_add_to_the_heat_a_room_needs() -> None:
+    pi = PIController(integral=13.0)
+    heat = [pi.update(22.0, t, 0.2, 5) for t in WARM_UP]
+    assert pi.integral < 18  # was 27.5
+    assert heat[17] < 17  # at 21.9 °C; was 27.6
+    assert heat[-1] == 0  # was 11.3
+
+
+def test_a_room_that_stays_short_still_gets_more_heat() -> None:
+    def after_two_hours(per_hour: float) -> float:
+        pi = PIController(integral=10.0)
+        for step in range(24):
+            pi.update(21.0, 20.5 + per_hour * step / 12, 0.0, 5)
+        return pi.integral
+
+    assert after_two_hours(0.0) > 25
+    assert after_two_hours(-0.1) > 25
+    assert after_two_hours(0.05) > 20  # would take ten hours
+    assert after_two_hours(0.2) < 13  # gets there by itself
+
+
+def test_above_the_target_the_heat_a_room_needs_still_shrinks() -> None:
+    pi = PIController(integral=40.0)
+    for step in range(12):
+        pi.update(21.0, 21.1 + step * 0.01, 0.0, 5)
+    assert pi.integral < 38
+
+
 def test_safety_rules() -> None:
     base = dict(t_room=20.0, room_stale=False, window_open=False, frost=12.0, hard_max=27.0)
     assert apply_safety(55, SafetyInput(**base)) == (55, None)
