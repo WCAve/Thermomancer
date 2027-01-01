@@ -354,7 +354,7 @@ async def test_upgrading_from_0_16(hass: HomeAssistant, hass_storage, freezer) -
     room = entry.runtime_data.rooms[room_id]
     # Heating carries on where it was, without the séance.
     assert room.owner == "control"
-    assert room.pi_integral == 31.5
+    assert room.pi_integral == 13  # warm-ups had pushed it up to 31.5
     assert room.held_target == 22.0
     # The dead band the séance measured is now the room's setting.
     assert entry.subentries[room_id].data["valve_dead_band"] == 20
@@ -373,6 +373,21 @@ async def test_upgrading_from_0_16(hass: HomeAssistant, hass_storage, freezer) -
     await hass.async_block_till_done()
     assert entry.runtime_data.rooms[room_id].dead_band == 12
     assert "valve_dead_band" not in entry.subentries[room_id].data
+
+
+async def test_the_heat_a_room_needs_is_reset_only_once(hass: HomeAssistant, hass_storage) -> None:
+    entry, room_id = await _upgrade(hass, hass_storage)
+    entry.runtime_data.rooms[room_id].restore_pi(40.0)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.rooms[room_id].pi_integral > 30
+
+
+async def test_a_valve_that_only_opens_fully_is_not_reset(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    entry, room_id = await _upgrade(hass, hass_storage, valve_min_opening=100)
+    assert entry.runtime_data.rooms[room_id].pi_integral > 30
 
 
 async def test_an_upgrade_keeps_a_dead_band_you_set(hass: HomeAssistant, hass_storage) -> None:

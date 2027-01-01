@@ -6,6 +6,14 @@ All notable changes to Thermomancer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0a13] - 2027-01-01
+
+### Fixed
+
+- **The heat each room seems to need is reset once after this update**, to at most 13%. Warm-ups
+  with earlier versions had pushed it up, so the next one would still have overshot. Rooms whose
+  valve only opens fully keep theirs.
+
 ## [1.0.0a12] - 2027-01-01
 
 ### Changed
