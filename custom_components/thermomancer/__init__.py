@@ -53,6 +53,9 @@ from .websocket_api import async_register as async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
+# Percent of full heat: what the two rooms this was measured in needed before a warm-up.
+FRESH_PI_INTEGRAL = 13.0
+
 PLATFORMS = [
     Platform.BUTTON,
     Platform.CLIMATE,
@@ -137,6 +140,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ThermomancerConfigEntry)
         room.hvac_on = bool(room_saved.get("hvac_on", True))
         room.control_stopped = room_saved.get("control_stopped")
         room.restore_pi(room_saved.get("pi_integral"))
+        if room_saved.get("format", 0) < 3 and room.valve_min < 100:
+            # Up to 1.0.0a12 every warm-up added to what the room seemed to need. Start over,
+            # once; a valve that only goes fully open has no use for it.
+            room.restore_pi(min(room.pi_integral, FRESH_PI_INTEGRAL))
         if (entries := room_saved.get("schedule")) is not None:
             try:
                 room.schedule = Schedule([ScheduleEntry.from_dict(e) for e in entries])
@@ -287,7 +294,7 @@ def _state(data: ThermomancerData) -> dict:
     """Everything per room that must survive a restart."""
     return {
         room_id: {
-            "format": 2,
+            "format": 3,
             "held_by": room.owner,
             "trv_own": room.trv_own,
             "hvac_on": room.hvac_on,
