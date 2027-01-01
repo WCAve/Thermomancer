@@ -917,6 +917,7 @@ class Room:
             "other_heat": round(-pi.other_heat(p_kw), 1),
             "other_kw": round(p_kw, 2),
             "heat": round(heat, 1),
+            "coasting": pi.coasting,
         }
         self.save_state()  # the PI's integral survives a restart
         return self.valve_for(heat)

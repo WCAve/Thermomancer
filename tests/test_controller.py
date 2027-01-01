@@ -96,6 +96,41 @@ def test_above_the_target_the_heat_a_room_needs_still_shrinks() -> None:
     assert pi.integral < 38
 
 
+# The same room that evening, from 20:55. The valve shut at 22.31 °C, 21 minutes after 22 °C.
+EVENING = (
+    *(20.98, 21.00, 21.11, 21.26, 21.42, 21.52, 21.64, 21.75, 21.85, 21.94),
+    *(22.03, 22.11, 22.18, 22.25),
+)
+
+
+def test_the_valve_shuts_when_the_room_gets_to_its_target_and_still_rises() -> None:
+    pi = PIController(integral=13.0)
+    heat = [pi.update(22.0, t, 0.2, 5) for t in EVENING]
+    assert all(h > 0 for h in heat[:10])
+    assert heat[10:] == [0, 0, 0, 0]
+    assert pi.coasting
+    # It stops rising: a small flow holds it again, also just above the target.
+    pi.integral = 15.0
+    for _ in range(7):
+        steady = pi.update(22.0, 22.02, 0.2, 5)
+    assert steady > 0
+    assert not pi.coasting
+
+
+def test_one_step_of_a_coarse_sensor_does_not_shut_the_valve() -> None:
+    pi = PIController(integral=30.0)
+    for t in (*[20.9] * 7, *[21.0] * 7):
+        assert pi.update(21.0, t, 0.0, 5) > 0
+
+
+def test_the_heat_a_room_needs_shrinks_faster_than_it_grows() -> None:
+    above, below = PIController(integral=40.0), PIController(integral=40.0)
+    for _ in range(6):
+        above.update(21.0, 21.1, 0.0, 5)
+        below.update(21.0, 20.9, 0.0, 5)
+    assert 40 - above.integral == pytest.approx(4 * (below.integral - 40))
+
+
 def test_safety_rules() -> None:
     base = dict(t_room=20.0, room_stale=False, window_open=False, frost=12.0, hard_max=27.0)
     assert apply_safety(55, SafetyInput(**base)) == (55, None)

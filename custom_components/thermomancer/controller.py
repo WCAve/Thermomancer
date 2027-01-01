@@ -128,6 +128,12 @@ class Schedule:
 ON_ITS_WAY = 3.0
 PACE_MINUTES = 30.0
 PACE_MINUTES_MIN = 10.0
+# At or above the target and still warming up faster than this (°C per hour): valve shut.
+# Just over one 0.1 °C step of a coarse sensor in half an hour. Much lower, and the valve
+# would keep opening and shutting instead of holding the room with a small, steady flow.
+COASTING = 0.25
+# Above the target the integral shrinks this many times as fast as it grows below it.
+SHRINK = 4.0
 
 
 @dataclass
@@ -145,6 +151,9 @@ class PIController:
     It doesn't grow while the room is on its way to the target (see ON_ITS_WAY): a warm-up
     says nothing about the heat the room needs to stay there, and what it added used to keep
     the valve open past the target. A little short and slow is better than too warm.
+
+    For the same reason the valve shuts when the room gets to the target and is still warming
+    up (see COASTING): the last few percent of the valve are enough to heat a small room on.
     """
 
     kp: float = 40.0  # % of full heat per °C below target
@@ -154,18 +163,18 @@ class PIController:
     integral: float = 0.0
     # The last half hour: (minutes on the controller's own clock, room temperature).
     _recent: deque[tuple[float, float]] = field(default_factory=deque, init=False, repr=False)
+    coasting: bool = field(default=False, init=False)  # shut, because the room is still rising
 
-    def _on_its_way(self, error: float, t_room: float, minutes: float) -> bool:
-        """True when the room, at the pace of the last half hour, gets there by itself."""
+    def _pace(self, t_room: float, minutes: float) -> float:
+        """How fast the room warmed up in the last half hour (°C per hour, 0 if unknown)."""
         clock = self._recent[-1][0] + minutes if self._recent else 0.0
         self._recent.append((clock, t_room))
         while clock - self._recent[0][0] > PACE_MINUTES:
             self._recent.popleft()
         since, before = self._recent[0]
         if clock - since < PACE_MINUTES_MIN:
-            return False
-        per_hour = (t_room - before) / (clock - since) * 60
-        return 0 < error < per_hour * ON_ITS_WAY
+            return 0.0
+        return (t_room - before) / (clock - since) * 60
 
     def other_heat(self, p_kw: float) -> float:
         """How much less heat to ask for because of other heat in the room (percent)."""
@@ -174,7 +183,9 @@ class PIController:
     def update(self, target: float, t_room: float, p_kw: float, minutes: float) -> float:
         """New heat share (percent of full heat) after `minutes` minutes."""
         error = target - t_room
-        on_its_way = self._on_its_way(error, t_room, minutes)
+        pace = self._pace(t_room, minutes)
+        on_its_way = 0 < error < pace * ON_ITS_WAY
+        self.coasting = error <= 0 and pace > COASTING
         raw = self.kp * error + self.integral - self.other_heat(p_kw)
         # Anti-windup: only integrate when not pushing against a limit, or when the
         # error points away from it.
@@ -182,8 +193,11 @@ class PIController:
         at_ceiling = raw >= 100.0
         pushing = (at_floor and error < 0) or (at_ceiling and error > 0)
         if not pushing and not on_its_way:
-            self.integral += self.ki * error * minutes / 60
+            ki = self.ki * (SHRINK if error < 0 else 1.0)
+            self.integral += ki * error * minutes / 60
             self.integral = min(100.0, max(-50.0, self.integral))
+        if self.coasting:
+            return 0.0
         return min(100.0, max(0.0, self.kp * error + self.integral - self.other_heat(p_kw)))
 
 

@@ -7,8 +7,10 @@ The details behind the [README](../README.md). You don't need them to use Thermo
 Each room has a PI controller that asks for a share of full heat, every 5 minutes or as soon as you change something. It adds up:
 
 - how far the room is below its target now;
-- what the room has needed lately. This part holds the temperature steady, and survives restarts. It doesn't grow while the room is on its way, meaning that it reaches its target within 3 hours at the pace of the last half hour. Otherwise every warm-up would add to it, and the room would end up too warm. The last few tenths of a degree take longer because of this;
+- what the room has needed lately. This part holds the temperature steady, and survives restarts. It doesn't grow while the room is on its way, meaning that it reaches its target within 3 hours at the pace of the last half hour. Otherwise every warm-up would add to it, and the room would end up too warm. The last few tenths of a degree take longer because of this. Above the target it shrinks four times as fast as it grows below it;
 - minus other heat in the room: 25% per kW, at most 30%, so an oven never blocks heating.
+
+When the room reaches its target and is still warming up by more than 0.25 °C per hour, the valve shuts, whatever the sum says. It opens again once the room stops rising and needs heat.
 
 A valve curve turns that share into an opening. A radiator valve gives nothing up to its dead band and most of its heat soon after, so half the heat takes only about 10 points more than the dead band. The room's smallest and largest openings are applied last.
 
