@@ -56,9 +56,11 @@ def _shortfall_after(pi: PIController, hours: float) -> float:
 
 
 def test_the_pi_closes_a_lasting_gap_within_hours() -> None:
-    assert _shortfall_after(PIController(), 6) < 0.1
-    # Twice as fast as before 0.9, which still sat 0.3 °C short after four hours.
-    assert _shortfall_after(PIController(), 4) < 0.6 * _shortfall_after(PIController(ki=8.0), 4)
+    # The last bit is slow on purpose since 1.0.0a12: rather a little short than too warm.
+    assert _shortfall_after(PIController(), 6) < 0.15
+    assert _shortfall_after(PIController(), 8) < 0.1
+    # Much faster than before 0.9, which still sat 0.3 °C short after four hours.
+    assert _shortfall_after(PIController(), 4) < 0.7 * _shortfall_after(PIController(ki=8.0), 4)
     assert _shortfall_after(PIController(), 12) > -0.1  # and no overshoot
 
 
